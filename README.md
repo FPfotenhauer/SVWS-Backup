@@ -49,7 +49,7 @@ Einzelne Schritte: `npm run release:build` (testen, bauen, signieren), `npm run 
 ## Bedienung
 
 - **Zahnrad** oben rechts: Einstellungen, dort wird der **Sicherungsordner** für die ganze App gewählt.
-- Nach der Anmeldung Schemas links auswählen; rechts stehen die Aktionen: SQL-Dump, SQLite-Backup über die API des SVWS-Servers (Adresse in den Einstellungen), Wiederherstellen (SQL-Dump über `mariadb`, SQLite-Sicherung über die API des SVWS-Servers), neues Schema anlegen und Schema löschen ([ADR 0013](docs/adr/0013-schemas-anlegen-und-loeschen.md)).
+- Nach der Anmeldung Schemas links auswählen; rechts stehen die Aktionen: SQL-Dump, SQLite-Backup über die API des SVWS-Servers (Adresse in den Einstellungen), Wiederherstellen (SQL-Dump über `mariadb`, SQLite-Sicherung über die API des SVWS-Servers), neues Schema anlegen und Schema löschen ([ADR 0013](docs/adr/0013-schemas-anlegen-und-loeschen.md)). Bei mehreren gewählten Schemas stellt „Wiederherstellen“ jedes aus seinem Ordner zu einem gemeinsamen Stand zurück ([ADR 0014](docs/adr/0014-mehrere-schemas-wiederherstellen.md)).
 - Ablage: `<Sicherungsordner>/<Schema>/<Schema>_<Datum>_<Zeit>.<Endung>` mit Metadaten in `….meta.json` (Zeitstempel, Revision, Benutzer, Prüfsumme); „Sicherungen verwalten …“ zeigt, stellt wieder her und löscht ([ADR 0012](docs/adr/0012-ablage-je-schema-und-metadaten.md)).
 - **Entwicklung:** `SVWS_BACKUP_PATH` in der `.env` setzt den Sicherungsordner vor (Vorlage: `.env.example`);
   ein in den Einstellungen gewählter Ordner hat Vorrang ([ADR 0011](docs/adr/0011-einstellungen-und-sicherungsordner.md)).

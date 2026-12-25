@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import Button from 'primevue/button';
 import Checkbox from 'primevue/checkbox';
+import { useMehrfachRestoreStore } from '@/stores/mehrfachRestore';
 import { useRestoreStore } from '@/stores/restore';
 import { useSchemaverwaltungStore } from '@/stores/schemaverwaltung';
 import { useSicherungStore } from '@/stores/sicherung';
@@ -16,6 +17,7 @@ const props = defineProps<{ auswahl: string[] }>();
 
 const sicherung = useSicherungStore();
 const restore = useRestoreStore();
+const mehrfachRestore = useMehrfachRestoreStore();
 const sicherungen = useSicherungenStore();
 const sitzung = useSitzungStore();
 const umgebung = useUmgebungStore();
@@ -46,6 +48,11 @@ const geloeschte = computed(() =>
 );
 
 function wiederherstellen(): void {
+  // Mehrere Schemas: jedes aus seinem Ordner, zu einem gemeinsamen Stand (ADR 0014).
+  if (props.auswahl.length > 1) {
+    void mehrfachRestore.oeffnen(props.auswahl);
+    return;
+  }
   void restore.oeffnen(
     sitzung.schemata.map((s) => s.name),
     props.auswahl,
@@ -107,7 +114,7 @@ function wiederherstellen(): void {
         </div>
         <p class="gedaempft">Eine Sicherung in ein neues oder vorhandenes Schema einspielen.</p>
         <div class="kachel-fuss">
-          <Button label="Wiederherstellen …" severity="secondary" :disabled="beschaeftigt" fluid @click="wiederherstellen" />
+          <Button :label="anzahl > 1 ? `${anzahl} Schemas wiederherstellen …` : 'Wiederherstellen …'" severity="secondary" :disabled="beschaeftigt" fluid @click="wiederherstellen" />
           <Button
             :label="geloeschte.length > 0 ? `Gelöschtes Schema … (${geloeschte.length})` : 'Keine gelöschten Schemas'"
             severity="secondary"

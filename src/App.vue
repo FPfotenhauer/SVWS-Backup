@@ -10,6 +10,7 @@ import AnmeldungView from '@/views/AnmeldungView.vue';
 import SchemaListeView from '@/views/SchemaListeView.vue';
 import EinstellungenDialog from '@/components/EinstellungenDialog.vue';
 import RestoreDialog from '@/components/RestoreDialog.vue';
+import MehrfachRestoreDialog from '@/components/MehrfachRestoreDialog.vue';
 import AnhebenDialog from '@/components/AnhebenDialog.vue';
 import EinrichtenDialog from '@/components/EinrichtenDialog.vue';
 import SchemaAnlegenDialog from '@/components/SchemaAnlegenDialog.vue';
@@ -95,6 +96,7 @@ const clientFehlt = computed(() => !umgebung.dumpVerfuegbar || !umgebung.clientV
 
     <EinstellungenDialog v-if="umgebung.inElectron" />
     <RestoreDialog v-if="umgebung.inElectron" />
+    <MehrfachRestoreDialog v-if="umgebung.inElectron" />
     <SicherungenDialog v-if="umgebung.inElectron" />
     <AnhebenDialog v-if="umgebung.inElectron" />
     <EinrichtenDialog v-if="umgebung.inElectron" />

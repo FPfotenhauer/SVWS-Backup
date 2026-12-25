@@ -9,8 +9,9 @@ Wählen Sie rechts **Wiederherstellen …**. Der Dialog führt in drei Schritten
 
 ## 1. Sicherung auswählen
 
-Die Tabelle zeigt alle Sicherungen aus dem Sicherungsordner mit **Schema, Zeitpunkt, Revision, Benutzer, Format und Größe**,
-die neuesten zuerst. Mit **Andere Datei …** wählen Sie eine Sicherung von woanders, etwa von einem anderen Server.
+Ist genau ein Schema ausgewählt, zeigt die Tabelle zuerst nur dessen Sicherungen aus dem Schemaordner. Sonst zeigt sie alle
+Sicherungen aus dem Sicherungsordner. Angezeigt werden **Schema, Zeitpunkt, Revision, Benutzer, Format und Größe**,
+die neuesten zuerst. Mit **Andere Datei …** wählen Sie jede andere Sicherung, etwa die eines anderen Schemas oder von einem anderen Server.
 Ein ZIP-Archiv darf eine SQLite-Sicherung oder einen SQL-Dump enthalten.
 
 Das Programm prüft die Datei, bevor etwas verändert wird:
@@ -50,6 +51,24 @@ Das Kennwort wird nach dem Vorgang aus dem Dialog gelöscht.
 
 > Der SVWS-Server ersetzt ein vorhandenes Schema beim SQLite-Import ohne eigene Rückfrage.
 > Die Bestätigung durch Eintippen des Namens und die Sicherheitssicherung übernimmt dieses Programm.
+
+## Mehrere Schemas auf einmal
+
+Sind **mehrere Schemas** ausgewählt, heißt der Knopf **n Schemas wiederherstellen …**. Jedes Schema wird dann aus seinem eigenen Ordner
+zurückgesichert und **ersetzt** das vorhandene. Der Dialog führt in drei Schritten:
+
+1. **Stand wählen:** *Jeweils die neueste Sicherung* oder *Stand zu einem Zeitpunkt* (Datum und Uhrzeit). Dann gilt je Schema die letzte
+   Sicherung bis zu diesem Zeitpunkt, etwa „so, wie es Montag früh war“.
+2. **Sicherungen prüfen:** Die Tabelle zeigt je Schema die gewählte Sicherung (Zeitpunkt, Format, Revision) und das Ergebnis der Prüfung.
+   Sie können je Schema eine andere Sicherung wählen. Schemas ohne passende oder mit unbrauchbarer Sicherung werden **übersprungen**
+   und bleiben unverändert.
+3. **Bestätigen:** Tippen Sie die **Anzahl** der Schemas ein, die ersetzt werden. Die Sicherheitssicherung des aktuellen Stands je
+   Schema ist angehakt (empfohlen).
+
+Die Schemas werden nacheinander eingespielt. Ein Fehler hält die übrigen nicht auf, ein Abbruch schon. Jedes Schema erscheint als eigene
+Meldung unter den Aktionen. SQLite-Sicherungen brauchen hier **kein Kennwort** des Schema-Administrators; der Datenbankbenutzer des
+Schemas bleibt unverändert. Ob ein Schema angehoben werden muss, fragt das Programm danach in den Einzelheiten der jeweiligen Meldung.
+Der SVWS-Server sollte die Schemas während des Einspielens nicht verwenden.
 
 ## Ein gelöschtes Schema wiederherstellen
 

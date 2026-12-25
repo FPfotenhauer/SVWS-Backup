@@ -25,6 +25,31 @@ function aufbau(extra: Record<string, unknown> = {}) {
   return { b, store: useRestoreStore(), sicherung };
 }
 
+describe('Restore-Store: angebotene Sicherungen', () => {
+  beforeEach(() => setActivePinia(createPinia()));
+  const ANDERE: SicherungsDatei = { ...SQL, name: 'svws_b_2026-12-25_090000.sql.gz', pfad: '/b/b.sql.gz', schema: 'svws_b' };
+
+  it('bietet bei genau einem gewählten Schema nur dessen Sicherungen an', async () => {
+    const { store } = aufbau({ restoreDateien: vi.fn().mockResolvedValue([SQL, ANDERE, SQLITE]) });
+    await store.oeffnen(['svws_a', 'svws_b'], ['svws_a']);
+    expect(store.angeboteneDateien.map((d) => d.pfad)).toEqual(['/b/a.sql.gz', '/b/a.sqlite']);
+  });
+
+  it('bietet ohne Auswahl oder bei mehreren Schemas alle an', async () => {
+    const { store } = aufbau({ restoreDateien: vi.fn().mockResolvedValue([SQL, ANDERE]) });
+    await store.oeffnen(['svws_a', 'svws_b'], []);
+    expect(store.angeboteneDateien).toHaveLength(2);
+    await store.oeffnen(['svws_a', 'svws_b'], ['svws_a', 'svws_b']);
+    expect(store.angeboteneDateien).toHaveLength(2);
+  });
+
+  it('filtert beim Öffnen aus der Verwaltung nach dem Schema der Sicherung, auch wenn es gelöscht ist', async () => {
+    const { store } = aufbau({ restoreDateien: vi.fn().mockResolvedValue([SQL, ANDERE]) });
+    await store.oeffnenMit(['svws_b'], SQL);
+    expect(store.angeboteneDateien.map((d) => d.pfad)).toEqual(['/b/a.sql.gz']);
+  });
+});
+
 describe('Restore-Store: SQLite über die API', () => {
   beforeEach(() => setActivePinia(createPinia()));
 

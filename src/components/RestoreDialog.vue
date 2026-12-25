@@ -59,10 +59,10 @@ watch(
 );
 
 const auswahlDatei = computed({
-  get: () => restore.dateien.find((d) => d.pfad === restore.quelle?.pfad) ?? null,
+  get: () => restore.angeboteneDateien.find((d) => d.pfad === restore.quelle?.pfad) ?? null,
   set: () => undefined,
 });
-const quelleAusserhalb = computed(() => restore.quelle !== null && !restore.dateien.some((d) => d.pfad === restore.quelle?.pfad));
+const quelleAusserhalb = computed(() => restore.quelle !== null && !restore.angeboteneDateien.some((d) => d.pfad === restore.quelle?.pfad));
 const ersetzen = computed(() => restore.art === 'ersetzen');
 const startText = computed(() => (ersetzen.value ? 'Schema ersetzen' : 'Wiederherstellen'));
 
@@ -120,8 +120,12 @@ async function neuesSchemaLoeschen(): Promise<void> {
       <section class="restore-abschnitt">
         <h3>1. Sicherung auswählen</h3>
         <p class="gedaempft">
-          Sicherungen im Ordner
+          <template v-if="restore.geloeschtes ?? restore.filterSchema">
+            Sicherungen von „{{ restore.geloeschtes ?? restore.filterSchema }}“ im Ordner
+          </template>
+          <template v-else>Sicherungen im Ordner</template>
           <span class="auswaehlbar">{{ sicherung.zielordner ?? '(noch nicht gewählt – siehe Einstellungen)' }}</span>
+          <template v-if="restore.geloeschtes ?? restore.filterSchema">. Andere Sicherungen über „Andere Datei …“.</template>
         </p>
         <DataTable
           :value="restore.angeboteneDateien"
@@ -134,7 +138,9 @@ async function neuesSchemaLoeschen(): Promise<void> {
           scroll-height="11rem"
           @row-select="(e) => restore.quelleWaehlen(e.data)"
         >
-          <template #empty>Im Sicherungsordner liegen keine Sicherungen (.sql, .sql.gz, .sqlite, .zip).</template>
+          <template #empty>
+            {{ restore.geloeschtes ?? restore.filterSchema ? 'Für dieses Schema liegen keine Sicherungen vor. Über „Andere Datei …“ lässt sich eine andere wählen.' : 'Im Sicherungsordner liegen keine Sicherungen (.sql, .sql.gz, .sqlite, .zip).' }}
+          </template>
           <Column header="Schema">
             <template #body="{ data }">
               <span :title="data.name">{{ data.schema ?? data.name }}</span>

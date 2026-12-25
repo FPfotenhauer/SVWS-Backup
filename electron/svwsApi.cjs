@@ -221,6 +221,14 @@ function importPfad(schema) {
   return `/api/schema/root/import/sqlite/${encodeURIComponent(schema)}`;
 }
 
+/**
+ * Importpfad für ein vorhandenes Schema (Anmeldung mit dem MariaDB-Benutzer, ohne Zugangsdaten des Schemas).
+ * Der Server leert das Schema und spielt die Sicherung hinein; Schema und Datenbankbenutzer bleiben bestehen.
+ */
+function importVorhandenPfad(schema) {
+  return `/api/schema/import/${encodeURIComponent(schema)}/sqlite`;
+}
+
 /** Dateien, die der Server importieren kann: SQLite-Datenbank oder ZIP mit genau einer SQLite-Datei. */
 function istSqliteSicherung(name) {
   return /\.(sqlite3?|db|zip)$/i.test(name);
@@ -311,8 +319,7 @@ function baueMultipart(boundary, dateiname, benutzer, kennwort) {
   const text = (name, wert) => `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n${wert}\r\n`;
   const sicherName = dateiname.replace(/[^A-Za-z0-9._-]/g, '_');
   const kopf = Buffer.from(
-    text('schemaUsername', benutzer) +
-      text('schemaUserPassword', kennwort) +
+    (benutzer ? text('schemaUsername', benutzer) + text('schemaUserPassword', kennwort) : '') +
       `--${boundary}\r\nContent-Disposition: form-data; name="database"; filename="${sicherName}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
     'utf8',
   );
@@ -619,7 +626,9 @@ function erzeugeSqlitedienst({
     if (art !== 'neu' && art !== 'ersetzen') return fehler('Unbekannte Art der Wiederherstellung.');
     if (!istErlaubtesZielschema(schema)) return fehler('Ungültiger oder gesperrter Schemaname.');
     if (art === 'ersetzen' && bestaetigung !== schema) return fehler('Zum Ersetzen muss der Name des Schemas zur Bestätigung eingegeben werden.');
-    const benutzer = pruefeSchemaBenutzer(schemaBenutzer, schemaKennwort);
+    // Beim Ersetzen ohne Zugangsdaten des Schemas bleibt der Datenbankbenutzer des Schemas bestehen (kein Kennwort nötig).
+    const ohneBenutzer = art === 'ersetzen' && (schemaBenutzer === undefined || schemaBenutzer === null || schemaBenutzer === '') && !schemaKennwort;
+    const benutzer = ohneBenutzer ? { ok: true, daten: { benutzer: null, kennwort: null } } : pruefeSchemaBenutzer(schemaBenutzer, schemaKennwort);
     if (!benutzer.ok) return fehler(benutzer.fehler);
     const adresse = pruefeServerUrl(server().url);
     if (!adresse.ok) return fehler(`${adresse.fehler} Sie wird in den Einstellungen eingetragen.`);
@@ -691,7 +700,7 @@ function erzeugeSqlitedienst({
       const boundary = `----svwsbackup${crypto.randomBytes(12).toString('hex')}`;
       const { kopf, fuss } = baueMultipart(boundary, path.basename(hochladen), benutzer.daten.benutzer, benutzer.daten.kennwort);
       let letzte = 0;
-      const url = `${adresse.daten.url}${importPfad(schema)}`;
+      const url = `${adresse.daten.url}${ohneBenutzer ? importVorhandenPfad(schema) : importPfad(schema)}`;
       const kopfzeile = `Basic ${Buffer.from(`${zugang.benutzer}:${zugang.kennwort}`, 'utf8').toString('base64')}`;
       melde('einspielen', { bytesGelesen: 0, bytesGesamt: datei.daten.bytes });
 

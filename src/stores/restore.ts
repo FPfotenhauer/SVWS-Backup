@@ -45,6 +45,8 @@ export const useRestoreStore = defineStore('restore', () => {
   const serverRevision = ref<number | null>(null);
   /** Nur Sicherungen dieses gelöschten Schemas anbieten (`null`: alle). */
   const geloeschtes = ref<string | null>(null);
+  /** Angeboten werden nur die Sicherungen dieses Schemas (genau ein Schema gewählt); `null`: alle. */
+  const filterSchema = ref<string | null>(null);
 
   const art = ref<Art>('neu');
   const neuerName = ref('');
@@ -95,7 +97,10 @@ export const useRestoreStore = defineStore('restore', () => {
   const istSqlite = computed(() => quelle.value !== null && istSqliteFormat(quelle.value.format));
   /** Die Sicherung stammt von einem neueren SVWS-Server. */
   const zuNeu = computed(() => quellRevision.value !== null && serverRevision.value !== null && quellRevision.value > serverRevision.value);
-  const angeboteneDateien = computed(() => (geloeschtes.value === null ? dateien.value : dateien.value.filter((d) => d.schema === geloeschtes.value)));
+  const angeboteneDateien = computed(() => {
+    const schema = geloeschtes.value ?? filterSchema.value;
+    return schema === null ? dateien.value : dateien.value.filter((d) => d.schema === schema);
+  });
   /** Was dem Start im Weg steht (Hinweis für die Oberfläche), sonst `null`. */
   const voraussetzung = computed<string | null>(() => {
     if (quelle.value === null) return null;
@@ -136,8 +141,9 @@ export const useRestoreStore = defineStore('restore', () => {
    * Öffnet den Dialog. Standardziel ist immer ein neues Schema (ADR 0008); ein genau einmal ausgewähltes Schema
    * wird nur als Vorauswahl für „Vorhandenes Schema ersetzen“ gemerkt.
    */
-  async function oeffnen(schemas: string[], ausgewaehlt: string[]): Promise<void> {
+  async function oeffnen(schemas: string[], ausgewaehlt: string[], filter: string | null = ausgewaehlt.length === 1 ? ausgewaehlt[0] : null): Promise<void> {
     vorhandeneSchemas.value = schemas;
+    filterSchema.value = filter;
     art.value = 'neu';
     ersetzenSchema.value = ausgewaehlt.length === 1 ? ausgewaehlt[0] : null;
     quelle.value = null;
@@ -163,7 +169,7 @@ export const useRestoreStore = defineStore('restore', () => {
 
   /** Öffnet den Dialog mit schon gewählter Sicherung (aus der Verwaltung). */
   async function oeffnenMit(schemas: string[], datei: SicherungsDatei): Promise<void> {
-    await oeffnen(schemas, datei.schema && schemas.includes(datei.schema) ? [datei.schema] : []);
+    await oeffnen(schemas, datei.schema && schemas.includes(datei.schema) ? [datei.schema] : [], datei.schema);
     await quelleWaehlen(datei);
   }
 
@@ -261,7 +267,7 @@ export const useRestoreStore = defineStore('restore', () => {
   }
 
   /** Vergleicht das wiederhergestellte Schema mit dem SVWS-Server und fragt bei älterer Revision, ob es angehoben werden soll. */
-  async function revisionPruefen(laufId: number, schema: string): Promise<void> {
+  async function revisionPruefen(laufId: number, schema: string, fragen = true): Promise<void> {
     let antwort: Ergebnis<RevisionsStand>;
     try {
       antwort = await bruecke().restoreRevision(schema);
@@ -271,7 +277,7 @@ export const useRestoreStore = defineStore('restore', () => {
     if (!antwort.ok) return;
     laeufe.ergaenzeRestore(laufId, { stand: antwort.daten });
     const lauf = laeufe.liste.find((l) => l.id === laufId);
-    if (lauf?.art !== 'restore') return; // inzwischen abgemeldet
+    if (lauf?.art !== 'restore' || !fragen) return; // abgemeldet, oder bei mehreren Schemas später aus den Einzelheiten
     if (istAnhebbar(lauf)) {
       anhebenFragen(lauf);
       danachEinrichten = laufId;
@@ -394,6 +400,7 @@ export const useRestoreStore = defineStore('restore', () => {
     serverRevision,
     zuNeu,
     geloeschtes,
+    filterSchema,
     angeboteneDateien,
     anhebenFrage,
     hebtAn,

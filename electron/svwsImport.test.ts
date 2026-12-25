@@ -157,6 +157,25 @@ describe('SQLite-Restore über die API', () => {
     return { felder, datei, boundary };
   }
 
+  it('ersetzt ein vorhandenes Schema ohne Zugangsdaten des Schemas über den Endpunkt für vorhandene Schemas', async () => {
+    existiert = true;
+    const e = await dienst().importieren(
+      eingabe({ art: 'ersetzen', bestaetigung: 'svws_neu', sicherheitssicherung: false, schemaBenutzer: undefined, schemaKennwort: undefined }),
+    );
+    expect(e).toMatchObject({ ok: true, daten: { schema: 'svws_neu', art: 'ersetzen' } });
+    expect(anfragen).toHaveLength(1);
+    expect(anfragen[0].url).toBe('/api/schema/import/svws_neu/sqlite');
+    const { felder, datei } = zerlege(anfragen[0]);
+    expect(felder).toEqual({});
+    expect(datei!.equals(SQLITE)).toBe(true);
+  });
+
+  it('verlangt für ein neues Schema weiterhin Benutzer und Kennwort', async () => {
+    const e = await dienst().importieren(eingabe({ schemaBenutzer: undefined, schemaKennwort: undefined }));
+    expect(e.ok).toBe(false);
+    expect(anfragen).toHaveLength(0);
+  });
+
   it('lädt die Datei als multipart hoch und meldet Erfolg', async () => {
     const phasen: string[] = [];
     const e = await dienst().importieren(eingabe({ onFortschritt: (f: { phase: string }) => phasen.push(f.phase) }));
