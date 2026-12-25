@@ -8,8 +8,14 @@ layout: page
 ## Voraussetzungen
 
 - **MariaDB-Client-Programme** `mariadb-dump` und `mariadb` müssen auf dem Rechner
-  installiert sein. Das Programm sucht sie im `PATH` und an den üblichen Orten.
-  Sie werden *nicht* mitgeliefert. Unter Einstellungen sehen Sie, ob sie gefunden wurden.
+  installiert sein. Sie werden *nicht* mitgeliefert. Das Programm findet sie unter Windows in dieser Reihenfolge:
+  1. im `PATH`,
+  2. in der MariaDB, die der Installer des SVWS-Servers mitbringt (`<Programmverzeichnis des SVWS-Servers>\db\mariadb\bin`,
+     meist `C:\Program Files\SVWS-Server\db\mariadb\bin`; das Verzeichnis liest es aus der Registry),
+  3. in einer offiziellen MariaDB-Installation (`C:\Program Files\MariaDB <Version>\bin`).
+
+  Auf einem Rechner mit SVWS-Server brauchen Sie also nichts nachzuinstallieren. Sonst installieren Sie das offizielle
+  MariaDB-Paket nur mit den Client-Programmen. Unter Einstellungen sehen Sie, ob die Programme gefunden wurden.
 - **Zugang zur MariaDB** des SVWS-Servers (Host, Port, Benutzer, Kennwort).
   Für Sicherungen aller Schemas und für das Anlegen oder Ersetzen von Schemas
   braucht der Benutzer entsprechende Rechte, in der Praxis meist der Datenbank-Administrator (`root`).

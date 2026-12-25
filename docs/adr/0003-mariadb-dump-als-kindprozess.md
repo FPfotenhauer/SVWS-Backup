@@ -16,7 +16,7 @@ konsistent, vollständig und byte-treu für Zeichensätze sein.
   installiert ist). Der Hauptprozess startet es per `child_process.spawn` **ohne Shell** und mit
   Argumentliste (keine Stringverkettung).
 * Das Werkzeug wird **vorausgesetzt und nicht mitgeliefert** (entschieden). Die App sucht es im `PATH` und an üblichen Orten
-  (Windows: `C:\Program Files\MariaDB *\bin`), der Pfad ist in den Einstellungen überschreibbar. Fehlt es,
+  (Windows: zuerst die MariaDB des SVWS-Server-Installers unter `<Programmverzeichnis aus der Registry `HKLM\SOFTWARE\SVWSServer`>\db\mariadb\bin`, dann `C:\Program Files\MariaDB *\bin`), der Pfad ist in den Einstellungen überschreibbar. Fehlt es,
   erklärt die App das mit einem Installationshinweis; der Dump-Knopf bleibt gesperrt.
 * Standardoptionen:
   * `--single-transaction` (konsistenter Stand ohne Tabellensperre; die SVWS-Tabellen sind InnoDB)

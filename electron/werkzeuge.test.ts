@@ -67,3 +67,37 @@ describe('findeProgramm', () => {
     expect(pfad).toBe('/opt/mariadb/bin/mariadb');
   });
 });
+
+describe('findeProgramm: MariaDB des SVWS-Servers (Windows)', () => {
+  const dump = ['mariadb-dump', 'mysqldump'];
+  const gefunden = (vorhanden: string[], extra: object = {}) =>
+    findeProgramm(dump, {
+      platform: 'win32',
+      env: { PATH: 'C:\\Windows', ProgramFiles: 'C:\\Program Files' },
+      svwsVerzeichnis: () => null,
+      istDatei: (p: string) => vorhanden.includes(p),
+      ...extra,
+    } as never);
+
+  it('findet die mitgelieferte MariaDB am Standardort', () => {
+    expect(gefunden(['C:\\Program Files\\SVWS-Server\\db\\mariadb\\bin\\mariadb-dump.exe'])).toBe(
+      'C:\\Program Files\\SVWS-Server\\db\\mariadb\\bin\\mariadb-dump.exe',
+    );
+  });
+
+  it('nimmt das Verzeichnis aus der Registry, wenn der Server woanders liegt', () => {
+    const exe = 'D:\\Schule\\SVWS\\db\\mariadb\\bin\\mariadb-dump.exe';
+    expect(gefunden([exe], { svwsVerzeichnis: () => 'D:\\Schule\\SVWS' })).toBe(exe);
+  });
+
+  it('bevorzugt den PATH, dann den SVWS-Server, dann das MariaDB-Paket', () => {
+    const svws = 'C:\\Program Files\\SVWS-Server\\db\\mariadb\\bin\\mariadb-dump.exe';
+    expect(gefunden([svws, 'C:\\Windows\\mariadb-dump.exe'])).toBe('C:\\Windows\\mariadb-dump.exe');
+    const mitMsi = gefunden([svws], { istDatei: (p: string) => [svws].includes(p) });
+    expect(mitMsi).toBe(svws);
+  });
+
+  it('liefert null, wenn nichts vorhanden ist', () => {
+    expect(gefunden([])).toBeNull();
+  });
+});

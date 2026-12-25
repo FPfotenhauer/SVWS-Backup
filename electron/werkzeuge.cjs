@@ -1,5 +1,6 @@
 'use strict';
 
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -9,8 +10,45 @@ const KANDIDATEN = {
   client: ['mariadb', 'mysql'],
 };
 
-/** Übliche Installationsorte unter Windows (MariaDB-MSI). */
-function windowsVerzeichnisse(env) {
+/**
+ * Programmverzeichnis des SVWS-Servers aus der Registry (`HKLM\\SOFTWARE\\SVWSServer\\ProgrammVerzeichnis`), das dessen Installer schreibt.
+ * `null`, wenn der Eintrag fehlt oder `reg` nicht läuft.
+ */
+function leseSvwsProgrammverzeichnis() {
+  for (const sicht of ['/reg:64', '/reg:32']) {
+    try {
+      const text = execFileSync('reg', ['query', 'HKLM\\SOFTWARE\\SVWSServer', '/v', 'ProgrammVerzeichnis', sicht], {
+        encoding: 'utf8',
+        timeout: 3000,
+        windowsHide: true,
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const treffer = /ProgrammVerzeichnis\s+REG_SZ\s+(.+)/i.exec(text);
+      if (treffer && treffer[1].trim() !== '') return treffer[1].trim();
+    } catch {
+      /* nächste Sicht */
+    }
+  }
+  return null;
+}
+
+/**
+ * MariaDB, die der Installer des SVWS-Servers mitbringt: `<Programmverzeichnis>\db\mariadb\bin`.
+ * Das Verzeichnis steht in der Registry, sonst gilt der Standardort unter `Program Files`.
+ */
+function svwsServerVerzeichnisse(env, leser) {
+  const w = path.win32;
+  const basen = [leser(), w.join(env.ProgramFiles ?? 'C:\\Program Files', 'SVWS-Server')].filter(Boolean);
+  return [...new Set(basen)].map((basis) => w.join(basis, 'db', 'mariadb', 'bin'));
+}
+
+/** Übliche Installationsorte unter Windows: MariaDB des SVWS-Servers, dann das MariaDB-MSI. */
+function windowsVerzeichnisse(env, leser = leseSvwsProgrammverzeichnis) {
+  return [...svwsServerVerzeichnisse(env, leser), ...msiVerzeichnisse(env)];
+}
+
+/** Installationsorte des offiziellen MariaDB-Pakets (MSI). */
+function msiVerzeichnisse(env) {
   const programme = env.ProgramFiles ?? 'C:\\Program Files';
   const basis = path.join(programme, 'MariaDB');
   try {
@@ -33,6 +71,7 @@ function windowsVerzeichnisse(env) {
  * @param {Record<string, string|undefined>} [optionen.env] Standard: `process.env`
  * @param {string[]} [optionen.zusatzVerzeichnisse] weitere Verzeichnisse (z. B. aus den Einstellungen)
  * @param {(pfad: string) => boolean} [optionen.istDatei] Standard: Prüfung im Dateisystem
+ * @param {() => string | null} [optionen.svwsVerzeichnis] Programmverzeichnis des SVWS-Servers; Standard: Registry
  * @returns {string | null} absoluter Pfad oder `null`
  */
 function findeProgramm(namen, optionen = {}) {
@@ -53,13 +92,13 @@ function findeProgramm(namen, optionen = {}) {
   const verzeichnisse = [
     ...(optionen.zusatzVerzeichnisse ?? []),
     ...pfadListe,
-    ...(windows ? windowsVerzeichnisse(env) : []),
+    ...(windows ? windowsVerzeichnisse(env, optionen.svwsVerzeichnis) : []),
   ];
   const endung = windows ? '.exe' : '';
 
   for (const name of namen) {
     for (const verzeichnis of verzeichnisse) {
-      const kandidat = path.join(verzeichnis, name + endung);
+      const kandidat = (windows ? path.win32 : path).join(verzeichnis, name + endung);
       if (istDatei(kandidat)) return kandidat;
     }
   }
