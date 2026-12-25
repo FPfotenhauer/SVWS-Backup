@@ -30,6 +30,22 @@ npm run electron:build       # AppImage (Linux) bzw. Installer des aktuellen Sys
 npm run electron:build:win   # Windows-Installer (NSIS)
 ```
 
+## Release erstellen
+
+```bash
+npm run release              # patch: 0.1.0 → 0.1.1
+npm run release minor        # minor: 0.1.0 → 0.2.0
+npm run release major        # major: 0.1.0 → 1.0.0
+```
+
+Voraussetzungen: alles committet, Branch mit Upstream auf GitHub, `gh auth login` ausgeführt, Build unter Linux.
+
+Der Ablauf erhöht die Version (Commit und Tag), führt die Tests aus, baut AppImage und Windows-Installer nach `release/`, signiert den Installer, pusht Commit und Tag und legt einen Release-**Entwurf** auf GitHub an. Release-Notes eintragen und veröffentlichen geschieht dort von Hand. Schlägt etwas vor dem Push fehl, wird die Versionserhöhung zurückgenommen.
+
+**Signatur:** Steckt ein SafeNet-eToken, wird die PIN nach dem Bauen verdeckt abgefragt und der Installer signiert. Ohne Token entsteht er unsigniert, mit einer Warnung schon am Anfang. Falsche PIN: Das Release bricht ab, nichts wird gepusht. Nötig ist `winsign` aus dem Repository `svws-sign-linux` (im `PATH`, in `~/.local/bin` oder als Nachbarordner; abweichender Pfad über `SVWS_SIGN_SCRIPT`). Bei mehreren Zertifikaten auf dem Token hilft `CERT_SUBJECT`.
+
+Einzelne Schritte: `npm run release:build` (testen, bauen, signieren), `npm run release:sign` (nur signieren), `npm run release:github` (nur den Entwurf anlegen).
+
 ## Bedienung
 
 - **Zahnrad** oben rechts: Einstellungen, dort wird der **Sicherungsordner** für die ganze App gewählt.

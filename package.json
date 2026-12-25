@@ -14,18 +14,24 @@
     "electron:dev": "SVWS_BACKUP_DEV=1 electron . --no-sandbox --ozone-platform=x11",
     "electron:start": "npm run build && electron . --no-sandbox --ozone-platform=x11",
     "electron:build": "npm run build && electron-builder --publish never",
-    "electron:build:win": "npm run build && electron-builder --win nsis --publish never"
+    "electron:build:win": "npm run build && electron-builder --win nsis --publish never",
+    "release": "node scripts/release.mjs",
+    "release:build": "rm -rf release && npm test && npm run build && electron-builder --linux AppImage --win nsis --publish never && npm run release:sign",
+    "release:sign": "node scripts/signieren.mjs",
+    "release:github": "gh release create v$npm_package_version --verify-tag --draft --title \"Release $npm_package_version\" --notes \"\" release/SVWS-Backup-$npm_package_version.AppImage release/SVWS-Backup-Setup-$npm_package_version.exe"
   },
   "build": {
     "appId": "de.skinwalker.svws-backup",
     "productName": "SVWS Backup",
     "artifactName": "SVWS-Backup-${version}.${ext}",
+    "publish": null,
     "directories": {
       "output": "release"
     },
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "!electron/**/*.ts",
       "package.json"
     ],
     "linux": {
