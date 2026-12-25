@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('svwsBackup', {
   zielordnerWaehlen: () => ipcRenderer.invoke('einstellungen:zielordnerWaehlen'),
   dumpStarten: (eingabe) => ipcRenderer.invoke('dump:starten', eingabe),
   dumpAbbrechen: () => ipcRenderer.invoke('dump:abbrechen'),
+  datenbankServerSetzen: (eingabe) => ipcRenderer.invoke('einstellungen:datenbankServerSetzen', eingabe),
   datenbankSetzen: (eingabe) => ipcRenderer.invoke('einstellungen:datenbankSetzen', eingabe),
   serverSetzen: (eingabe) => ipcRenderer.invoke('einstellungen:serverSetzen', eingabe),
   sqliteStarten: (eingabe) => ipcRenderer.invoke('sqlite:starten', eingabe),

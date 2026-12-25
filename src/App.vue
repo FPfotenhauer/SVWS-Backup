@@ -35,8 +35,11 @@ const clientFehlt = computed(() => !umgebung.dumpVerfuegbar || !umgebung.clientV
   <div class="huelle">
     <header class="kopfleiste">
       <div class="marke">
-        <i class="pi pi-database" aria-hidden="true" />
-        <span class="marke-name">SVWS Backup</span>
+        <i class="pi pi-database marke-symbol" aria-hidden="true" />
+        <div>
+          <h1 class="marke-name">SVWS Backup</h1>
+          <p class="gedaempft">Schemas sichern und wiederherstellen</p>
+        </div>
       </div>
       <div class="kopf-rechts">
         <span v-if="umgebung.info" class="version">Version {{ umgebung.info.version }}</span>
@@ -46,6 +49,7 @@ const clientFehlt = computed(() => !umgebung.dumpVerfuegbar || !umgebung.clientV
           severity="secondary"
           text
           rounded
+          size="large"
           aria-label="Einstellungen"
           v-tooltip.bottom="'Einstellungen'"
           @click="umgebung.einstellungenOffen = true"
@@ -55,6 +59,7 @@ const clientFehlt = computed(() => !umgebung.dumpVerfuegbar || !umgebung.clientV
           severity="secondary"
           text
           rounded
+          size="large"
           :aria-label="`Erscheinungsbild: ${themeText}`"
           v-tooltip.bottom="`Erscheinungsbild: ${themeText}`"
           @click="theme.wechseln()"

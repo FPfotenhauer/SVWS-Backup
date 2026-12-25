@@ -31,8 +31,8 @@ darf nicht wie eine gültige Sicherung aussehen.
 * **Keine Rotation:** Die App löscht nie Sicherungen. Aufbewahrung ist Sache des Betreibers.
 * **Kein Upload:** Die App überträgt Sicherungen nirgendwohin. Ablage auf Netzlaufwerk oder externem Medium
   geschieht über den gewählten Zielordner.
-* **Protokoll:** Je Vorgang wird eine Zeile (Zeit, Schema, Format, Datei, Größe, Ergebnis) im Verlauf der
-  Oberfläche gehalten, ohne Zugangsdaten. Persistiert wird der Verlauf nicht.
+* **Protokoll:** Je Vorgang wird eine Zeile (Zeit, Schema, Format, Datei, Größe, Ergebnis) in der Statuskarte der
+  Oberfläche ([ADR 0010](0010-arbeitsbereich-auswahl-und-aktionen.md)) gehalten, ohne Zugangsdaten. Persistiert wird sie nicht.
 
 ## Begründung
 

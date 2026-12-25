@@ -87,27 +87,8 @@ async function neuesSchemaLoeschen(): Promise<void> {
     :style="{ width: '50rem' }"
     :breakpoints="{ '960px': '94vw' }"
   >
-    <!-- Erfolg -->
-    <div v-if="restore.ergebnis" class="restore">
-      <Message severity="success" :closable="false">
-        <div class="ergebnis">
-          <strong>Wiederherstellung abgeschlossen</strong>
-          <dl>
-            <dt>Schema</dt>
-            <dd class="auswaehlbar">{{ restore.ergebnis.schema }}</dd>
-            <dt>Daten</dt>
-            <dd>{{ formatBytes(restore.ergebnis.bytes) }} (Sicherungsdatei), {{ Math.round(restore.ergebnis.dauerMs / 1000) }} s</dd>
-            <template v-if="restore.ergebnis.sicherung">
-              <dt>Vorheriger Stand</dt>
-              <dd class="auswaehlbar">{{ restore.ergebnis.sicherung }}</dd>
-            </template>
-          </dl>
-        </div>
-      </Message>
-    </div>
-
     <!-- Läuft -->
-    <div v-else-if="restore.laeuft" class="restore" role="status">
+    <div v-if="restore.laeuft" class="restore" role="status">
       <p>{{ phasenText }}</p>
       <ProgressBar v-if="prozent !== null" :value="prozent" />
       <ProgressBar v-else mode="indeterminate" style="height: 0.6rem" />
@@ -278,10 +259,7 @@ async function neuesSchemaLoeschen(): Promise<void> {
     </div>
 
     <template #footer>
-      <template v-if="restore.ergebnis">
-        <Button label="Schließen" icon="pi pi-check" @click="restore.schliessen()" />
-      </template>
-      <template v-else-if="restore.laeuft">
+      <template v-if="restore.laeuft">
         <Button label="Abbrechen" icon="pi pi-times" severity="danger" outlined @click="restore.abbrechen()" />
       </template>
       <template v-else>

@@ -2,8 +2,9 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import Checkbox from 'primevue/checkbox';
 import RadioButton from 'primevue/radiobutton';
-import { useSitzungStore } from '@/stores/sitzung';
+import { ladeGemerkteVerbindung, useSitzungStore } from '@/stores/sitzung';
 import type { DatenbankTls } from '@/types/bridge';
+import InputNumber from 'primevue/inputnumber';
 import InputText from 'primevue/inputtext';
 import Button from 'primevue/button';
 import Dialog from 'primevue/dialog';
@@ -23,6 +24,27 @@ const sichtbar = computed({
 });
 /** Solange ein Vorgang läuft, bleibt der Ordner fest. */
 const beschaeftigt = computed(() => sicherung.laufend || restore.laeuft);
+
+// Host und Port der MariaDB: werden beim Verlassen des Feldes gespeichert und belegen die Anmeldemaske vor.
+const dbHost = ref('');
+const dbPort = ref<number | null>(null);
+const dbServerFehler = ref<string | null>(null);
+/** Solange nichts gespeichert ist, gilt die Verbindung der letzten Anmeldung. */
+const dbServer = computed(() => sicherung.datenbankServer ?? ladeGemerkteVerbindung());
+const dbServerGeaendert = computed(() => dbHost.value.trim() !== dbServer.value.host || dbPort.value !== dbServer.value.port);
+function dbServerZeigen(): void {
+  dbHost.value = dbServer.value.host;
+  dbPort.value = dbServer.value.port;
+}
+async function dbServerSpeichern(): Promise<void> {
+  if (!dbServerGeaendert.value) {
+    dbServerFehler.value = null;
+    return;
+  }
+  dbServerFehler.value = await sicherung.datenbankServerSetzen({ host: dbHost.value, port: dbPort.value ?? 0 });
+  // Der Hauptprozess normalisiert die Eingabe (z. B. eine eingefügte URL).
+  if (dbServerFehler.value === null) dbServerZeigen();
+}
 
 // TLS zur MariaDB: wird sofort gespeichert und gilt ab der nächsten Anmeldung.
 const dbModus = computed({
@@ -49,8 +71,11 @@ watch(
     // Beim Schließen nichts verlieren: ungespeicherte Änderungen werden übernommen.
     if (!offen) {
       if (serverGeaendert.value && !beschaeftigt.value) void serverSpeichern();
+      if (!beschaeftigt.value) void dbServerSpeichern();
       return;
     }
+    dbServerZeigen();
+    dbServerFehler.value = null;
     adresse.value = sicherung.serverUrl ?? '';
     freigabe.value = sicherung.selbstsigniert;
     serverFehler.value = null;
@@ -80,9 +105,9 @@ async function serverSpeichern(): Promise<void> {
 </script>
 
 <template>
-  <Dialog v-model:visible="sichtbar" modal header="Einstellungen" :style="{ width: '40rem' }" :breakpoints="{ '960px': '92vw' }">
+  <Dialog v-model:visible="sichtbar" modal header="Einstellungen" :style="{ width: '68rem' }" :breakpoints="{ '1040px': '94vw' }">
     <div class="einstellungen">
-      <section class="einstellung">
+      <section class="einstellung einstellung--breit">
         <h3>Sicherungsordner</h3>
         <p class="gedaempft">
           Ein Ordner für die gesamte App: Hier werden Sicherungen abgelegt, und beim Wiederherstellen werden die
@@ -112,8 +137,43 @@ async function serverSpeichern(): Promise<void> {
       </section>
 
       <section class="einstellung">
-        <h3>Verschlüsselung der MariaDB-Verbindung (TLS)</h3>
-        <p class="gedaempft">Gilt für Anmeldung, Dump und Wiederherstellen.</p>
+        <h3>MariaDB</h3>
+        <p class="gedaempft">Adresse und Port der Datenbank. Gilt für Anmeldung, Dump und Wiederherstellen.</p>
+        <div class="adresse-port">
+          <div class="feld">
+            <label for="db-host">Adresse (Host oder URL)</label>
+            <InputText
+              id="db-host"
+              v-model="dbHost"
+              placeholder="localhost"
+              spellcheck="false"
+              autocomplete="off"
+              :disabled="beschaeftigt"
+              :invalid="dbServerFehler !== null"
+              fluid
+              @keyup.enter="dbServerSpeichern"
+              @blur="dbServerSpeichern"
+            />
+          </div>
+          <div class="feld">
+            <label for="db-port">Port</label>
+            <InputNumber
+              v-model="dbPort"
+              input-id="db-port"
+              :use-grouping="false"
+              :min="1"
+              :max="65535"
+              placeholder="3306"
+              :disabled="beschaeftigt"
+              :invalid="dbServerFehler !== null"
+              fluid
+              @input="(e) => (dbPort = typeof e.value === 'number' ? e.value : null)"
+              @blur="nach(dbServerSpeichern)"
+            />
+          </div>
+        </div>
+        <Message v-if="dbServerFehler" severity="error" :closable="false" role="alert">{{ dbServerFehler }}</Message>
+        <h4>Verschlüsselung (TLS)</h4>
         <div class="haken">
           <RadioButton v-model="dbModus" input-id="tls-auto" name="tls" value="auto" :disabled="beschaeftigt" />
           <label for="tls-auto">Automatisch: lokal ohne TLS, andere Hosts mit TLS</label>
@@ -143,13 +203,13 @@ async function serverSpeichern(): Promise<void> {
       </section>
 
       <section class="einstellung">
-        <h3>SVWS-Server (SQLite-Sicherung)</h3>
+        <h3>SVWS-Server</h3>
         <p class="gedaempft">
           Adresse des SVWS-Servers. Die SQLite-Sicherung wird dort über die API erzeugt; angemeldet wird mit dem
           MariaDB-Benutzer dieser Sitzung.
         </p>
-        <label for="server-adresse" class="sr-only">Adresse des SVWS-Servers</label>
-        <div>
+        <div class="feld">
+          <label for="server-adresse">Adresse (URL)</label>
           <InputText
             id="server-adresse"
             v-model="adresse"
@@ -187,7 +247,7 @@ async function serverSpeichern(): Promise<void> {
         </Message>
       </section>
 
-      <section class="einstellung">
+      <section class="einstellung einstellung--breit">
         <h3>MariaDB-Programme</h3>
         <p class="gedaempft">Werden im <code>PATH</code> und an den üblichen Orten gesucht und müssen installiert sein.</p>
         <dl class="werkzeuge">

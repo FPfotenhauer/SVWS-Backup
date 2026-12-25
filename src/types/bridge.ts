@@ -34,6 +34,10 @@ export interface SchemaEintrag {
   name: string;
   tabellen: number;
   bytes: number;
+  /** ISO-Zeitpunkt der letzten Änderung einer Tabelle, falls bekannt. */
+  geaendert: string | null;
+  /** Standard-Sortierung des Schemas, z. B. `utf8mb4_bin`. */
+  kollation: string | null;
 }
 
 /** `auto`: lokal ohne TLS, sonst mit TLS; `ein`: immer TLS; `aus`: nie TLS. */
@@ -41,6 +45,12 @@ export interface DatenbankTls {
   modus: 'auto' | 'ein' | 'aus';
   /** Selbst signiertes Zertifikat der Datenbank akzeptieren (nur mit TLS). */
   zertifikatVertrauen: boolean;
+}
+
+/** Host und Port der MariaDB (ohne Zugangsdaten). */
+export interface DatenbankServer {
+  host: string;
+  port: number;
 }
 
 export interface Einstellungen {
@@ -54,6 +64,8 @@ export interface Einstellungen {
   serverVoreinstellung: boolean;
   /** Selbst signiertes Zertifikat ist für genau diese Adresse freigegeben. */
   selbstsigniert: boolean;
+  /** Gemerkter Datenbankserver für die Anmeldung; `null`, solange keiner gespeichert ist. */
+  datenbankServer: DatenbankServer | null;
   /** TLS zur MariaDB (gilt ab der nächsten Anmeldung). */
   datenbankTls: DatenbankTls;
 }
@@ -200,6 +212,7 @@ export interface SvwsBackupBridge {
   dumpStarten(eingabe: { schema: string; komprimieren: boolean }): Promise<Ergebnis<DumpErgebnis>>;
   dumpAbbrechen(): Promise<void>;
   beiDumpFortschritt(rueckruf: (fortschritt: DumpFortschritt) => void): () => void;
+  datenbankServerSetzen(eingabe: DatenbankServer): Promise<Ergebnis<Einstellungen>>;
   datenbankSetzen(eingabe: DatenbankTls): Promise<Ergebnis<Einstellungen>>;
   serverSetzen(eingabe: { url: string; selbstsigniert: boolean }): Promise<Ergebnis<Einstellungen>>;
   sqliteStarten(eingabe: { schema: string; zip: boolean }): Promise<Ergebnis<SqliteErgebnis>>;

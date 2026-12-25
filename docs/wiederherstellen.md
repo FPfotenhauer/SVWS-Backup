@@ -52,7 +52,9 @@ Das Kennwort wird nach dem Vorgang aus dem Dialog gelöscht.
 
 ## Ergebnis und Fehler
 
-- Der Dialog zeigt die **Phase** (Prüfen, Sichern, Einspielen, …) und am Ende Erfolg oder Fehler.
+- Der Dialog zeigt die **Phase** (Prüfen, Sichern, Einspielen, …).
+- Bei **Erfolg** schließt er sich, das Ergebnis steht unter den Aktionen im Bereich **Status**. Ein Klick darauf zeigt die Einzelheiten.
+- Bei einem **Fehler** bleibt er offen und zeigt die Ursache.
 - Ein **neu angelegtes**, aber misslungenes Schema können Sie über **Neu angelegtes Schema löschen** wieder entfernen.
   Das geht nur für Schemas, die in dieser Sitzung angelegt wurden.
 - Beim SQLite-Import gilt: Bricht der Vorgang nach vollständigem Upload ab, kann das Schema

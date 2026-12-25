@@ -17,15 +17,21 @@ SQLite-Backup (ADR 0006) kommen weitere Aktionen hinzu, die zu einer Auswahl pas
   Fensterrand (`inhalt--breit`), **nicht** zentriert und nicht in der Breite begrenzt:
   * **links** die Schemaliste, **linksbündig**, jede Zeile mit **Checkbox**, dazu eine Checkbox zum Auswählen aller;
   * **rechts** der **Aktionsbereich** für die ausgewählten Schemas.
+* **Metadatenkarte** (`SchemaKarte.vue`) über den Aktionen, nur bei einer Auswahl: für ein Schema Revision, Tabellen, Größe
+  und letzte Sicherung, für mehrere eine Zusammenfassung. Ein Klick öffnet die Einzelheiten je Schema (`SchemaDialog.vue`).
+  Sicherungen eines gleichnamigen Schemas auf einem anderen Datenbankserver (laut Metadaten) zählen nicht.
 * **Aktionsbereich** (`AktionenPanel.vue`):
   * zeigt die Zahl der ausgewählten Schemas oder den Hinweis, links auszuwählen;
-  * bietet die verfügbaren Aktionen als Abschnitte an: **SQL-Dump** (Sicherungsordner nur zur Anzeige, gzip,
-    „*n* Schemas sichern“), **SQLite-Backup** (Serveradresse nur zur Anzeige, „Als SQLite sichern“) und
-    **Wiederherstellen**. Noch nicht umgesetzte Aktionen sind sichtbar, aber gesperrt und mit „folgt“ gekennzeichnet. Der Sicherungsordner wird in den
+  * bietet die verfügbaren Aktionen als gleich aufgebaute Kacheln an: **SQL-Dump** (gzip), **SQLite-Backup** (ZIP),
+    **Wiederherstellen** und **Sicherungen**. Einen eigenen Knopf zu den Einstellungen gibt es hier nicht, nur das
+    Zahnrad in der Kopfleiste. Der Sicherungsordner wird in den
     Einstellungen gewählt ([ADR 0011](0011-einstellungen-und-sicherungsordner.md));
   * Aktionen sind gesperrt, solange ihre Voraussetzung fehlt (keine Auswahl, kein Zielordner, `mariadb-dump`
-    nicht gefunden); der Grund steht als Hinweis am Knopf;
-  * zeigt Fortschritt, Ergebnis je Schema und den Verlauf.
+    nicht gefunden); der Grund steht sichtbar in der Kachel.
+* **Statuskarte** (`StatusKarte.vue`) unter den Aktionen: Fortschritt der laufenden Sicherung und die abgeschlossenen
+  Sicherungen und Wiederherstellungen der Sitzung, neueste zuerst. Jeder Vorgang ist **eine** anklickbare Zeile, auch bei
+  mehreren Schemas („3 von 4 Schemas gesichert“, mit den misslungenen). Ein Klick öffnet die Einzelheiten je Schema
+  (`LaufDialog.vue`). Abmelden leert die Liste. Der Restore-Dialog schließt sich bei Erfolg und bleibt bei Fehlern offen.
 * **Mehrere Schemas** werden **nacheinander** gesichert (ein `mariadb-dump`-Prozess zugleich, wie in ADR 0003).
   Ein Fehler bei einem Schema stoppt den Lauf **nicht**; die übrigen werden weiter gesichert und das Ergebnis je
   Schema ausgewiesen. „Abbrechen“ beendet das laufende Schema und startet die übrigen nicht mehr (sie erscheinen
@@ -63,4 +69,4 @@ SQLite-Backup (ADR 0006) kommen weitere Aktionen hinzu, die zu einer Auswahl pas
 
 * Der Store `sicherung` nimmt eine Liste von Schemas entgegen und führt Ergebnisse je Schema.
 * Das Ergebnis jedes Schemas muss einzeln geprüft werden; „2 von 3 erfolgreich“ ist ein gültiges Ergebnis.
-* Bei sehr vielen Schemas wird die Ergebnisliste lang; der Aktionsbereich scrollt mit der Seite.
+* Die Statuskarte bleibt auch bei sehr vielen Schemas kurz; die lange Liste steht im Dialog.

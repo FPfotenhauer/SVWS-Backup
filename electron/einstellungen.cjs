@@ -5,13 +5,13 @@ const path = require('node:path');
 
 /**
  * Einstellungen in einer JSON-Datei im Benutzerverzeichnis der App (ADR 0011).
- * Enthalten nie Zugangsdaten (ADR 0004); bisher nur der Sicherungsordner der gesamten App.
+ * Enthalten nie Zugangsdaten (ADR 0004); der Sicherungsordner gilt für die gesamte App.
  *
  * Der Sicherungsordner wird ausschließlich im Hauptprozess gesetzt (Ordnerdialog). Die Oberfläche kann ihn lesen,
  * aber keinen beliebigen Pfad vorgeben. Ohne gespeicherte Wahl gilt die Voreinstellung (in der Entwicklung aus
  * `SVWS_BACKUP_PATH` der `.env`).
  *
- * Dazu die Adresse des SVWS-Servers für die SQLite-Sicherung (ADR 0006; in der Entwicklung vorbelegt aus
+ * Dazu Host und Port der MariaDB (ohne Benutzer und Kennwort) und die Adresse des SVWS-Servers für die SQLite-Sicherung (ADR 0006; in der Entwicklung vorbelegt aus
  * `VITE_SVWS_URL`) und die Freigabe eines selbst signierten Zertifikats, gebunden an genau diese Serveradresse.
  *
  * @param {string} datei Pfad der JSON-Datei
@@ -47,6 +47,15 @@ function erzeugeEinstellungen(datei, { voreinstellung = null, serverVoreinstellu
       return !(typeof gespeichert === 'string' && gespeichert !== '') && voreinstellung !== null;
     },
     setzeZielordner: (ordner) => schreiben({ ...lesen(), zielordner: String(ordner) }),
+    /** Host und Port der MariaDB, mit denen die Anmeldemaske vorbelegt wird; `null`, solange nichts gespeichert ist. */
+    datenbankServer: () => {
+      const roh = lesen().datenbankServer;
+      if (typeof roh?.host !== 'string' || roh.host === '') return null;
+      const port = Number.isInteger(roh.port) && roh.port >= 1 && roh.port <= 65535 ? roh.port : 3306;
+      return { host: roh.host, port };
+    },
+    /** Erwartet geprüfte Werte (`pruefeDatenbankServer`). */
+    setzeDatenbankServer: ({ host, port }) => schreiben({ ...lesen(), datenbankServer: { host: String(host), port } }),
     /**
      * TLS zur MariaDB: `auto` (lokal ohne, sonst mit TLS), `ein` oder `aus`, dazu die Freigabe eines selbst
      * signierten Zertifikats der Datenbank. Gilt für die Anmeldung, die Maske hat keine eigene Auswahl.

@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { describe, expect, it, vi } from 'vitest';
 
 const require = createRequire(import.meta.url);
-const { erzeugeVerbindungsdienst, pruefeAnmeldedaten, uebersetzeFehler, istLokal, istErlaubtesZielschema, bezeichner } = require('./verbindung.cjs');
+const { erzeugeVerbindungsdienst, pruefeAnmeldedaten, pruefeDatenbankServer, uebersetzeFehler, istLokal, istErlaubtesZielschema, bezeichner } = require('./verbindung.cjs');
 
 const GUELTIG = { host: 'db.example.de', port: 3306, benutzer: 'sicherung', kennwort: 'geheim-123', tls: false };
 
@@ -123,12 +123,19 @@ describe('schemata', () => {
     const abfragen: { sql: string; werte?: unknown[] }[] = [];
     const { driver } = attrappe((sql, werte) => {
       abfragen.push({ sql, werte });
-      return sql.includes('VERSION()') ? [{ version: '11' }] : [{ name: 'svws_schule', tabellen: 12, bytes: 4096 }];
+      return sql.includes('VERSION()') ? [{ version: '11' }] : [
+            { name: 'svws_schule', tabellen: 12, bytes: 4096, geaendert: new Date('2026-12-24T10:00:00Z'), kollation: 'utf8mb4_bin' },
+            { name: 'leer', tabellen: 0, bytes: 0, geaendert: null, kollation: null },
+          ];
     });
     const dienst = erzeugeVerbindungsdienst({ driver });
     await dienst.verbinden(GUELTIG);
     const r = await dienst.schemata();
-    expect(r).toEqual({ ok: true, daten: [{ name: 'svws_schule', tabellen: 12, bytes: 4096 }] });
+    expect(r).toEqual({ ok: true, daten: [
+        { name: 'svws_schule', tabellen: 12, bytes: 4096, geaendert: '2026-12-24T10:00:00.000Z', kollation: 'utf8mb4_bin' },
+        { name: 'leer', tabellen: 0, bytes: 0, geaendert: null, kollation: null },
+      ],
+    });
     const abfrage = abfragen.at(-1)!;
     expect(abfrage.werte).toEqual(['information_schema', 'mysql', 'performance_schema', 'sys']);
     expect(abfrage.sql).toMatch(/^\s*SELECT/);
@@ -224,5 +231,33 @@ describe('Schema-Operationen', () => {
       expect(r.ok).toBe(false);
     }
     expect(sqls).toEqual([]);
+  });
+});
+
+describe('pruefeDatenbankServer', () => {
+  it.each([
+    ['localhost', 3306, 'localhost', 3306],
+    [' db.example.de ', 3307, 'db.example.de', 3307],
+    ['db.example.de:3310', 3306, 'db.example.de', 3310],
+    ['mariadb://db.example.de:3310/svws', 3306, 'db.example.de', 3310],
+    ['jdbc:mariadb://db.example.de/svws?x=1', 3307, 'db.example.de', 3307],
+    ['::1', 3306, '::1', 3306],
+    ['[::1]:3310', 3306, '[::1]', 3310],
+  ])('nimmt %s an', (host, port, erwarteterHost, erwarteterPort) => {
+    expect(pruefeDatenbankServer({ host, port })).toEqual({ ok: true, daten: { host: erwarteterHost, port: erwarteterPort } });
+  });
+
+  it.each([
+    ['', 3306],
+    ['zwei worte', 3306],
+    ['https://svws.example.de', 3306],
+    ['mariadb://root:geheim@db', 3306],
+    ['db', 0],
+    ['db', null],
+    ['db:99999', 3306],
+  ])('lehnt %s mit Port %s ab', (host, port) => {
+    const r = pruefeDatenbankServer({ host, port });
+    expect(r.ok).toBe(false);
+    expect(r.fehler).not.toContain('geheim');
   });
 });

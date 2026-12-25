@@ -2,16 +2,17 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require('electron');
 const mariadb = require('mariadb');
 const { sucheWerkzeuge } = require('./werkzeuge.cjs');
-const { erzeugeVerbindungsdienst } = require('./verbindung.cjs');
+const { erzeugeVerbindungsdienst, pruefeDatenbankServer } = require('./verbindung.cjs');
 const { erzeugeDumpdienst } = require('./dump.cjs');
 const { erzeugeSqlitedienst, pruefeServerUrl, istSqliteSicherung, pruefeSqliteDatei, schemaAusSqliteDateiname } = require('./svwsApi.cjs');
 const { erzeugeEinstellungen } = require('./einstellungen.cjs');
 const ablage = require('./ablage.cjs');
 const { erzeugeRestoredienst, pruefeDatei } = require('./restore.cjs');
 const { leseEnvDatei } = require('./umgebung.cjs');
+const { MINDEST, erzeugeFensterzustand } = require('./fenster.cjs');
 
 const verbindung = erzeugeVerbindungsdienst({ driver: mariadb });
 /** Einstellungen werden erst nach `app.whenReady()` angelegt (Pfad des Benutzerverzeichnisses). */
@@ -73,6 +74,7 @@ function aktuelleEinstellungen() {
     serverUrl: server.url,
     serverVoreinstellung: einstellungen?.istServerVoreinstellung() ?? false,
     selbstsigniert: server.selbstsigniert,
+    datenbankServer: einstellungen?.datenbankServer() ?? null,
     datenbankTls: einstellungen?.datenbankTls() ?? { modus: 'auto', zertifikatVertrauen: false },
   };
 }
@@ -100,15 +102,28 @@ function isAppUrl(url) {
 const IPC_HANDLERS = {
   'app:info': () => ({ name: app.getName(), version: app.getVersion() }),
   'werkzeuge:suchen': () => sucheWerkzeuge(),
-  'verbindung:verbinden': (_event, eingabe) => {
+  'verbindung:verbinden': async (_event, eingabe) => {
     // TLS kommt ausschließlich aus den gespeicherten Einstellungen, nicht aus der Oberfläche.
     const tls = einstellungen?.datenbankTls() ?? { modus: 'auto', zertifikatVertrauen: false };
     const { tls: _ignoriert, zertifikatVertrauen: _ignoriert2, ...rest } = eingabe ?? {};
-    return verbindung.verbinden({
+    const antwort = await verbindung.verbinden({
       ...rest,
       ...(tls.modus === 'auto' ? {} : { tls: tls.modus === 'ein' }),
       zertifikatVertrauen: tls.zertifikatVertrauen,
     });
+    // Es gibt nur einen gemerkten Datenbankserver: Was in der Anmeldemaske funktioniert hat, steht auch in den Einstellungen.
+    if (antwort.ok) {
+      const server = pruefeDatenbankServer(antwort.daten);
+      if (server.ok) einstellungen.setzeDatenbankServer(server.daten);
+    }
+    return antwort;
+  },
+  'einstellungen:datenbankServerSetzen': (_event, eingabe) => {
+    if (dump.istBeschaeftigt() || sqlite.istBeschaeftigt() || restore.istBeschaeftigt()) return FEHLER_BELEGT;
+    const gepr = pruefeDatenbankServer(eingabe);
+    if (!gepr.ok) return gepr;
+    einstellungen.setzeDatenbankServer(gepr.daten);
+    return { ok: true, daten: aktuelleEinstellungen() };
   },
   'einstellungen:datenbankSetzen': (_event, eingabe) => {
     if (dump.istBeschaeftigt() || sqlite.istBeschaeftigt() || restore.istBeschaeftigt()) return FEHLER_BELEGT;
@@ -253,11 +268,14 @@ function registerIpc() {
 }
 
 function createWindow() {
+  const fensterzustand = erzeugeFensterzustand(path.join(app.getPath('userData'), 'fenster.json'));
+  const primaer = screen.getPrimaryDisplay();
+  const bildschirme = [primaer, ...screen.getAllDisplays().filter((d) => d.id !== primaer.id)];
+  const { grenzen, maximiert } = fensterzustand.laden(bildschirme.map((d) => d.workArea));
   const win = new BrowserWindow({
-    width: 1100,
-    height: 760,
-    minWidth: 860,
-    minHeight: 560,
+    ...grenzen,
+    minWidth: MINDEST.width,
+    minHeight: MINDEST.height,
     title: 'SVWS Backup',
     autoHideMenuBar: true,
     webPreferences: {
@@ -267,6 +285,9 @@ function createWindow() {
       sandbox: true,
     },
   });
+
+  if (maximiert) win.maximize();
+  fensterzustand.beobachten(win);
 
   // Externe Links im Standardbrowser, keine weiteren Electron-Fenster.
   win.webContents.setWindowOpenHandler(({ url }) => {

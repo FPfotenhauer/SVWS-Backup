@@ -51,6 +51,34 @@ function pruefeAnmeldedaten(eingabe) {
   return { ok: true, daten: { host, port, benutzer, kennwort, tls, zertifikatVertrauen } };
 }
 
+/**
+ * Prüft und normalisiert die Adresse der MariaDB aus den Einstellungen. Neben dem reinen Hostnamen wird auch eine
+ * eingefügte URL angenommen (`mariadb://host:3307/schema`, `jdbc:mariadb://…`, `host:3307`); ein Port darin geht vor.
+ * Zugangsdaten in der URL werden abgelehnt, damit sie nie in der Einstellungsdatei landen (ADR 0004).
+ *
+ * @returns {{ok: true, daten: {host: string, port: number}} | {ok: false, fehler: string}}
+ */
+function pruefeDatenbankServer(eingabe) {
+  const text = typeof eingabe?.host === 'string' ? eingabe.host.trim() : '';
+  if (text.includes('@')) return { ok: false, fehler: 'Bitte nur die Adresse angeben, ohne Benutzer und Kennwort.' };
+  let host = text.replace(/^(jdbc:)?(mariadb|mysql):\/\//i, '').replace(/[/?].*$/, '');
+  let port = Number(eingabe?.port);
+  // Nur genau ein Doppelpunkt trennt einen Port ab; mehrere gehören zu einer IPv6-Adresse (Port dann nur mit Klammern).
+  const mitPort = /^([^:]+|\[[^\]]+\]):(\d+)$/.exec(host);
+  if (mitPort) {
+    host = mitPort[1];
+    port = Number(mitPort[2]);
+  }
+  if (/:\/\//.test(text) && !/^(jdbc:)?(mariadb|mysql):\/\//i.test(text)) {
+    return { ok: false, fehler: 'Bitte die Adresse der MariaDB angeben, z. B. db.example.de (nicht die des SVWS-Servers).' };
+  }
+  if (host === '' || host.length > 255 || !/^([A-Za-z0-9._-]+|\[?[0-9A-Fa-f:.]+\]?)$/.test(host)) {
+    return { ok: false, fehler: 'Bitte eine gültige Adresse der MariaDB angeben, z. B. localhost oder db.example.de.' };
+  }
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return { ok: false, fehler: 'Der Port muss zwischen 1 und 65535 liegen.' };
+  return { ok: true, daten: { host, port } };
+}
+
 /** Entfernt das Kennwort aus einem Text (Fehlermeldungen des Treibers können Verbindungsdaten enthalten). */
 function bereinige(text, kennwort) {
   let ergebnis = String(text);
@@ -134,7 +162,7 @@ function erzeugeVerbindungsdienst({ driver }) {
     }
   }
 
-  /** Schemas, auf die der Benutzer zugreifen kann, ohne Systemschemas; mit Tabellenzahl und Größe. */
+  /** Schemas, auf die der Benutzer zugreifen kann, ohne Systemschemas; mit Tabellenzahl, Größe, letzter Änderung und Sortierung. */
   async function schemata() {
     if (sitzung === null) return { ok: false, fehler: 'Nicht angemeldet.' };
     const daten = sitzung;
@@ -143,7 +171,9 @@ function erzeugeVerbindungsdienst({ driver }) {
         verbindung.query(
           `SELECT s.SCHEMA_NAME AS name,
                   COUNT(t.TABLE_NAME) AS tabellen,
-                  CAST(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) AS UNSIGNED) AS bytes
+                  CAST(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) AS UNSIGNED) AS bytes,
+                  MAX(t.UPDATE_TIME) AS geaendert,
+                  MAX(s.DEFAULT_COLLATION_NAME) AS kollation
              FROM information_schema.SCHEMATA s
              LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME
             WHERE s.SCHEMA_NAME NOT IN (${SYSTEMSCHEMAS.map(() => '?').join(', ')})
@@ -158,6 +188,9 @@ function erzeugeVerbindungsdienst({ driver }) {
           name: String(zeile.name),
           tabellen: Number(zeile.tabellen),
           bytes: Number(zeile.bytes),
+          // Die MariaDB vergisst den Zeitpunkt bei einem Neustart; dann ist er unbekannt.
+          geaendert: zeile.geaendert instanceof Date ? zeile.geaendert.toISOString() : null,
+          kollation: zeile.kollation ? String(zeile.kollation) : null,
         })),
       };
     } catch (fehler) {
@@ -237,4 +270,4 @@ function erzeugeVerbindungsdienst({ driver }) {
   return { verbinden, schemata, schemaInfo, schemaAnlegen, schemaLeeren, schemaLoeschen, abmelden, aktuelleSitzung };
 }
 
-module.exports = { SYSTEMSCHEMAS, SCHEMA_MUSTER, istErlaubtesZielschema, bezeichner, istLokal, pruefeAnmeldedaten, uebersetzeFehler, erzeugeVerbindungsdienst };
+module.exports = { SYSTEMSCHEMAS, SCHEMA_MUSTER, istErlaubtesZielschema, bezeichner, istLokal, pruefeAnmeldedaten, pruefeDatenbankServer, uebersetzeFehler, erzeugeVerbindungsdienst };

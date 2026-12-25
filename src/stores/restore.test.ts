@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { useLaeufeStore } from './laeufe';
 import { useRestoreStore } from './restore';
 import { useSicherungStore } from './sicherung';
 import { useUmgebungStore } from './umgebung';
@@ -92,5 +93,30 @@ describe('Restore-Store: SQLite über die API', () => {
     store.schemaKennwort = 'noch';
     store.schliessen();
     expect(store.schemaKennwort).toBe('');
+  });
+
+  it('schließt den Dialog bei Erfolg und meldet das Ergebnis in der Statusliste', async () => {
+    const { store } = aufbau();
+    await store.oeffnen(['x'], []);
+    store.neuerName = 'neu_1';
+    await store.quelleWaehlen(SQL);
+    expect(await store.starten()).toBe(true);
+    expect(store.offen).toBe(false);
+    expect(useLaeufeStore().liste).toMatchObject([{ art: 'restore', schema: 'neu_1', quelle: SQL.name, daten: { schema: 'neu_1' } }]);
+  });
+
+  it('lässt den Dialog bei einem Fehler offen und führt den Eintrag nach dem Aufräumen nach', async () => {
+    const { store } = aufbau({
+      restoreStarten: vi.fn().mockResolvedValue({ ok: false, fehler: 'kaputt', schema: 'neu_1', schemaUnvollstaendig: true, neuAngelegt: true }),
+      restoreNeuesSchemaLoeschen: vi.fn().mockResolvedValue({ ok: true, daten: { schema: 'neu_1' } }),
+    });
+    await store.oeffnen(['x'], []);
+    store.neuerName = 'neu_1';
+    await store.quelleWaehlen(SQL);
+    expect(await store.starten()).toBe(false);
+    expect(store.offen).toBe(true);
+    expect(useLaeufeStore().liste).toMatchObject([{ fehler: { schemaUnvollstaendig: true } }]);
+    await store.neuesSchemaLoeschen();
+    expect(useLaeufeStore().liste).toMatchObject([{ fehler: { schemaUnvollstaendig: false, fehler: expect.stringContaining('gelöscht') } }]);
   });
 });

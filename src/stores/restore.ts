@@ -9,6 +9,7 @@ import type {
   SvwsBackupBridge,
   ZielInfo,
 } from '@/types/bridge';
+import { useLaeufeStore } from '@/stores/laeufe';
 import { useSicherungStore } from '@/stores/sicherung';
 import { useUmgebungStore } from '@/stores/umgebung';
 import { istSqliteFormat } from '@/utils/format';
@@ -27,6 +28,7 @@ export interface RestoreFehler extends RestoreFehlerDetails {
 export const useRestoreStore = defineStore('restore', () => {
   const sicherung = useSicherungStore();
   const umgebung = useUmgebungStore();
+  const laeufe = useLaeufeStore();
   const offen = ref(false);
   const dateien = ref<SicherungsDatei[]>([]);
   const dateienGeladen = ref(false);
@@ -56,6 +58,8 @@ export const useRestoreStore = defineStore('restore', () => {
   const vorhandeneSchemas = ref<string[]>([]);
 
   let vorschlagDatei: string | null = null;
+  /** Eintrag des letzten Fehlschlags in der Statusliste. */
+  let fehlerLauf: number | null = null;
 
   function bruecke(): SvwsBackupBridge {
     if (!window.svwsBackup) throw new Error('Nur in der Desktop-App verfügbar.');
@@ -180,6 +184,7 @@ export const useRestoreStore = defineStore('restore', () => {
     fortschritt.value = null;
     fehler.value = null;
     loescheFehler.value = null;
+    const lauf = { art: 'restore' as const, schema: zielName.value, quelle: quelle.value.name };
     const abmelden = bruecke().beiRestoreFortschritt((f) => (fortschritt.value = f));
     try {
       const antwort = await bruecke().restoreStarten({
@@ -192,11 +197,15 @@ export const useRestoreStore = defineStore('restore', () => {
       });
       if (antwort.ok) {
         ergebnis.value = antwort.daten;
+        laeufe.hinzufuegen({ ...lauf, daten: antwort.daten });
+        // Den Erfolg zeigt die Statuskarte im Arbeitsbereich; bei einem Fehler bleibt der Dialog zum Korrigieren offen.
+        offen.value = false;
         return true;
       }
       const { ok: _ok, ...rest } = antwort;
       void _ok;
       fehler.value = rest;
+      fehlerLauf = laeufe.hinzufuegen({ ...lauf, fehler: rest });
       return false;
     } finally {
       abmelden();
@@ -216,6 +225,7 @@ export const useRestoreStore = defineStore('restore', () => {
     const antwort = await bruecke().restoreNeuesSchemaLoeschen(name);
     if (antwort.ok) {
       fehler.value = { ...fehler.value, schemaUnvollstaendig: false, neuAngelegt: false, fehler: `${fehler.value.fehler} (Das neu angelegte Schema „${name}“ wurde wieder gelöscht.)` };
+      if (fehlerLauf !== null) laeufe.setzeRestoreFehler(fehlerLauf, fehler.value);
       loescheFehler.value = null;
       return true;
     }

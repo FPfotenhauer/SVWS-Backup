@@ -75,7 +75,7 @@ vorhandenes Schema unberührt liegen – das Ergebnis wäre ein Mischstand.
 * Systemschemas (`mysql`, `information_schema`, `performance_schema`, `sys`) sind als Ziel gesperrt.
 * Ein laufender SVWS-Server auf dem Zielschema wird nicht erkannt. Die App warnt beim Überschreiben, dass der
   Server vorher zu stoppen oder das Schema ihm zu entziehen ist.
-* Je Restore wird eine Zeile in den Verlauf geschrieben (Quelle, Ziel, Ergebnis, ohne Zugangsdaten).
+* Je Restore wird eine Zeile in die Statuskarte geschrieben (Quelle, Ziel, Ergebnis, ohne Zugangsdaten).
 
 ## Begründung
 

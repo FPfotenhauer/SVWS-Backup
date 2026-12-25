@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive } from 'vue';
+import { computed, onBeforeUnmount, reactive, watch } from 'vue';
 import Button from 'primevue/button';
 import InputNumber from 'primevue/inputnumber';
 import InputText from 'primevue/inputtext';
 import Message from 'primevue/message';
 import Password from 'primevue/password';
 import { ladeGemerkteVerbindung, useSitzungStore } from '@/stores/sitzung';
+import { useSicherungStore } from '@/stores/sicherung';
 
 const sitzung = useSitzungStore();
+const sicherung = useSicherungStore();
 const gemerkt = ladeGemerkteVerbindung();
 
 const formular = reactive({
@@ -16,6 +18,15 @@ const formular = reactive({
   benutzer: gemerkt.benutzer,
   kennwort: '',
 });
+
+// Der Datenbankserver aus den Einstellungen geht vor, auch wenn er bei offener Anmeldemaske geändert wird.
+watch(
+  () => sicherung.datenbankServer,
+  (server) => {
+    if (server) Object.assign(formular, { host: server.host, port: server.port });
+  },
+  { immediate: true },
+);
 
 const absendbar = computed(
   () => formular.host.trim() !== '' && formular.benutzer.trim() !== '' && !sitzung.beschaeftigt,

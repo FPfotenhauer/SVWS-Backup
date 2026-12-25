@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
+import { useLaeufeStore } from './laeufe';
 import { useSicherungStore } from './sicherung';
 import type { Ergebnis, DumpErgebnis, SvwsBackupBridge } from '@/types/bridge';
 
@@ -42,7 +43,7 @@ describe('SQLite-Sicherung über die API', () => {
     await store.sichern(['a', 'b'], 'SQLite');
     expect(sqlite).toHaveBeenCalledTimes(2);
     expect(b.dumpStarten).not.toHaveBeenCalled();
-    expect(store.verlauf.map((v) => v.format)).toEqual(['SQLite', 'SQLite']);
+    expect(useLaeufeStore().liste).toMatchObject([{ art: 'sicherung', format: 'SQLite', ergebnisse: [{ schema: 'a' }, { schema: 'b' }] }]);
     await store.abbrechen();
     expect((b as unknown as { sqliteAbbrechen: ReturnType<typeof vi.fn> }).sqliteAbbrechen).toHaveBeenCalled();
   });
@@ -69,7 +70,9 @@ describe('Sicherung über mehrere Schemas', () => {
     await store.sichern(['a', 'b', 'c']);
     expect(aufrufe).toEqual(['a', 'b', 'c']);
     expect(store.ergebnisse.map((e) => [e.schema, e.ok])).toEqual([['a', true], ['b', true], ['c', true]]);
-    expect(store.verlauf).toHaveLength(3);
+    expect(useLaeufeStore().liste).toHaveLength(1);
+    store.zuruecksetzen();
+    expect(useLaeufeStore().liste).toEqual([]);
     expect(store.laufend).toBe(false);
   });
 

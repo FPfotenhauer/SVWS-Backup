@@ -12,7 +12,14 @@ einen Speichern-Knopf gibt es nicht. Die Einstellungen liegen in einer Datei im 
 
 Mit **Ordner wählen …** legen Sie fest, wo alle Sicherungen liegen. Jedes Schema bekommt darin einen eigenen Unterordner.
 
-## Verschlüsselung der MariaDB-Verbindung (TLS)
+## MariaDB
+
+**Adresse** und **Port** der Datenbank, z. B. `db.meineschule.de` und `3306`. Sie werden beim Verlassen des Feldes
+gespeichert und füllen die Anmeldemaske vor. Eine eingefügte URL wie `mariadb://db.meineschule.de:3307` wird in
+Adresse und Port zerlegt. Benutzer und Kennwort gehören nicht hierher. Sind Sie schon angemeldet, gilt eine Änderung
+ab der nächsten Anmeldung. Nach einer erfolgreichen Anmeldung mit einem anderen Server steht dieser auch hier.
+
+### Verschlüsselung (TLS)
 
 Gilt für Anmeldung, Dump und Wiederherstellen.
 
@@ -25,7 +32,7 @@ Gilt für Anmeldung, Dump und Wiederherstellen.
 **Selbst signiertes Zertifikat der Datenbank akzeptieren**: nur setzen, wenn Ihre MariaDB ein
 selbst erzeugtes Zertifikat nutzt und Sie dem Server vertrauen. Sonst bleibt die Prüfung streng.
 
-## SVWS-Server (SQLite-Sicherung)
+## SVWS-Server
 
 Tragen Sie die Adresse des SVWS-Servers ein, z. B. `https://svws.meineschule.de:8443`.
 Sie wird beim Verlassen des Feldes gespeichert. Nur `https://` oder `http://` sind erlaubt.
@@ -37,3 +44,9 @@ Zertifikat (z. B. bei Testsystemen). Die Freigabe gilt nur für **genau diese Ad
 
 Zeigt, wo `mariadb-dump` und `mariadb` gefunden wurden. Fehlen sie, installieren Sie den MariaDB-Client
 und starten das Programm neu. Siehe [Installation](installation.md).
+
+## Fenster
+
+Größe und Position des Fensters merkt sich das Programm von selbst. Ist der Bildschirm nicht mehr angeschlossen,
+erscheint es an der Standardposition. Unter Linux mit Wayland bestimmt das System die Position, dort wird nur die
+Größe wiederhergestellt.
