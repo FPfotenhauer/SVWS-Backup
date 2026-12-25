@@ -198,7 +198,7 @@ const IPC_HANDLERS = {
     if (pruefsumme === 'abweichend') {
       return { ok: false, fehler: 'Die Prüfsumme der Datei stimmt nicht mit den Metadaten der Sicherung überein. Die Datei wurde verändert oder ist beschädigt und wird nicht eingespielt.' };
     }
-    return { ok: true, daten: { pfad, bytes: r.daten.bytes, komprimiert: r.daten.komprimiert ?? false, pruefsumme } };
+    return { ok: true, daten: { pfad, bytes: r.daten.bytes, komprimiert: r.daten.komprimiert ?? false, pruefsumme, quellschema: r.daten.quellschema ?? null, qualifiziertFuer: r.daten.qualifiziertFuer ?? null } };
   },
   'restore:zielInfo': (_event, schema) => verbindung.schemaInfo(schema),
   'restore:starten': (event, eingabe) => {

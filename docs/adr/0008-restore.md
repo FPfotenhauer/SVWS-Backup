@@ -116,6 +116,12 @@ vorhandenes Schema unberührt liegen – das Ergebnis wäre ein Mischstand.
   vorher eine **Sicherheitssicherung** an; ersetzt wird per `DROP DATABASE` + `CREATE DATABASE … utf8mb4`.
   Systemschemas sind als Ziel gesperrt. Bei genau einem ausgewählten Schema wird es als Ersetzen-Ziel vorbelegt,
   die Voreinstellung bleibt „neu“.
+* **Quellschema genannt:** MariaDB speichert Trigger und Routinen mit den Namen, wie sie geschrieben wurden; ein Dump
+  schreibt `quelle`.`tabelle` nicht um. Würde ein solcher Dump unter anderem Namen eingespielt, änderte er das
+  **Quellschema**. Die Vorprüfung liest die Kopfzeile (`-- Host: … Database: <Schema>`) und sucht in den
+  Nicht-Daten-Zeilen nach dem ausdrücklich genannten Quellschema; bei einem Treffer ist das Einspielen nur unter dem
+  ursprünglichen Namen möglich (im Hauptprozess erzwungen, die Oberfläche zeigt den Grund). Nicht erkannt werden
+  Dumps ohne Kopfzeile.
 * **Einspielen:** `mariadb --defaults-extra-file=… --default-character-set=utf8mb4 --max-allowed-packet=256M
   --database=<Schema>`; die Datei kommt über stdin (bei `.gz` entpackt). Fortschritt nach gelesenen Bytes.
 * **Fehler:** Das Ergebnis meldet `schemaUnvollstaendig`, `neuAngelegt` und ggf. den Pfad der Sicherheitssicherung.

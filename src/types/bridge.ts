@@ -101,6 +101,13 @@ export interface DateiPruefung {
   bytes: number;
   /** Prüfsumme gegen die Metadaten: `ok`, `unbekannt` (keine Metadaten). Eine Abweichung ist ein Fehler. */
   pruefsumme?: 'ok' | 'unbekannt';
+  /** Schema, aus dem der SQL-Dump stammt (Kopfzeile `-- Database:`), falls erkennbar. */
+  quellschema?: string | null;
+  /**
+   * Gesetzt, wenn der Dump Definitionen enthält, die das Quellschema ausdrücklich nennen (`quelle`.`tabelle`); sie
+   * würden beim Einspielen unter anderem Namen das Quellschema verändern, daher nur unter diesem Namen möglich.
+   */
+  qualifiziertFuer?: string | null;
   komprimiert: boolean;
 }
 

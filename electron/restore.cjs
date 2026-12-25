@@ -36,6 +36,65 @@ function istSicherungsdatei(name) {
 
 const fehler = (text, extra = {}) => ({ ok: false, fehler: text, ...extra });
 
+/** Längste Zeile, die für die Suche zusammengesetzt wird (längere sind Daten, keine Definitionen). */
+const ZEILE_MAX = 256 * 1024;
+
+/**
+ * Sucht im SQL-Text nach Definitionen (Trigger, Routinen, Ansichten …), die das Quellschema ausdrücklich nennen
+ * (`quelle`.`tabelle`). MariaDB speichert solche Namen so, wie sie geschrieben wurden; ein Dump schreibt sie nicht um.
+ * Beim Einspielen unter anderem Namen würden diese Anweisungen das **Quellschema** verändern.
+ *
+ * `INSERT`-Zeilen (die Daten) und Kommentare werden übersprungen. Arbeitet auf Datenblöcken, ohne die Datei im
+ * Speicher zu halten.
+ */
+function erzeugeSchemaSuche() {
+  let rest = '';
+  let ueberspringen = false;
+  let zeilenNr = 0;
+  let quelle = null;
+  let muster = null;
+  let treffer = false;
+
+  function zeile(text) {
+    zeilenNr++;
+    if (quelle === null && zeilenNr < 40) {
+      const kopf = /^-- Host:.*\sDatabase:\s+`?([^`\s]+)`?\s*$/.exec(text);
+      if (kopf) {
+        quelle = kopf[1];
+        const roh = quelle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        muster = new RegExp(`(^|[^A-Za-z0-9_$\`])\`?${roh}\`?\\s*\\.\\s*\`?[A-Za-z0-9_$]`, 'i');
+      }
+      return;
+    }
+    if (treffer || muster === null || text.startsWith('--')) return;
+    if (muster.test(text)) treffer = true;
+  }
+
+  return {
+    verarbeite(chunk) {
+      const text = rest + chunk.toString('latin1');
+      const teile = text.split('\n');
+      rest = teile.pop() ?? '';
+      for (const z of teile) {
+        if (ueberspringen) {
+          ueberspringen = false;
+          continue;
+        }
+        if (z.startsWith('INSERT INTO') || z.startsWith('REPLACE INTO')) continue;
+        zeile(z);
+      }
+      if (rest.startsWith('INSERT INTO') || rest.startsWith('REPLACE INTO') || rest.length > ZEILE_MAX) {
+        ueberspringen = true;
+        rest = '';
+      }
+    },
+    ergebnis() {
+      if (rest !== '' && !ueberspringen) zeile(rest);
+      return { quellschema: quelle, qualifiziertFuer: treffer ? quelle : null };
+    },
+  };
+}
+
 /**
  * Prüft eine Sicherungsdatei, ohne etwas zu verändern.
  *
@@ -54,9 +113,11 @@ async function pruefeDatei(pfad) {
   const komprimiert = /\.gz$/i.test(pfad);
 
   let ende = Buffer.alloc(0);
+  const suche = erzeugeSchemaSuche();
   const sammler = new Writable({
     write(chunk, _kodierung, weiter) {
       ende = Buffer.concat([ende, chunk]).subarray(-ENDE_BYTES);
+      suche.verarbeite(chunk);
       weiter();
     },
   });
@@ -72,7 +133,8 @@ async function pruefeDatei(pfad) {
   if (!istVollstaendig(ende.toString('utf8'))) {
     return fehler('Die Datei ist unvollständig (Schlusszeile „-- Dump completed“ fehlt) und wird nicht eingespielt.');
   }
-  return { ok: true, daten: { pfad, bytes: stat.size, komprimiert } };
+  const ergebnis = suche.ergebnis();
+  return { ok: true, daten: { pfad, bytes: stat.size, komprimiert, ...ergebnis } };
 }
 
 /** Sicherungsdateien im Ordner (nicht rekursiv), neueste zuerst. */
@@ -184,6 +246,9 @@ function erzeugeRestoredienst({
       melde('pruefen');
       const geprueft = await pruefeDatei(quelle);
       if (!geprueft.ok) return fehler(geprueft.fehler);
+      if (geprueft.daten.qualifiziertFuer && geprueft.daten.qualifiziertFuer !== schema) {
+        return fehler(`Diese Sicherung enthält Objekte (z. B. Trigger oder Routinen), die das Schema „${geprueft.daten.qualifiziertFuer}“ ausdrücklich nennen. Unter dem Namen „${schema}“ würden sie das Schema „${geprueft.daten.qualifiziertFuer}“ verändern. Bitte unter dem ursprünglichen Namen wiederherstellen.`);
+      }
       const gesamt = geprueft.daten.bytes;
       const komprimiert = geprueft.daten.komprimiert;
 

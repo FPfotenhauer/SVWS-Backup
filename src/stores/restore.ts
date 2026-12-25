@@ -33,6 +33,8 @@ export const useRestoreStore = defineStore('restore', () => {
   const quelle = ref<SicherungsDatei | null>(null);
   const pruefStatus = ref<PruefStatus>('offen');
   const pruefFehler = ref<string | null>(null);
+  /** Der Dump nennt dieses Schema ausdrücklich und kann nur unter diesem Namen eingespielt werden. */
+  const nurUnterName = ref<string | null>(null);
 
   const art = ref<Art>('neu');
   const neuerName = ref('');
@@ -68,6 +70,9 @@ export const useRestoreStore = defineStore('restore', () => {
   /** Was dem Start im Weg steht (Hinweis für die Oberfläche), sonst `null`. */
   const voraussetzung = computed<string | null>(() => {
     if (quelle.value === null) return null;
+    if (nurUnterName.value !== null && nurUnterName.value !== zielName.value) {
+      return `Diese Sicherung nennt das Schema „${nurUnterName.value}“ ausdrücklich (Trigger oder Routinen) und kann nur unter diesem Namen eingespielt werden – sonst würde „${nurUnterName.value}“ verändert. Bitte als Namen „${nurUnterName.value}“ verwenden bzw. dieses Schema ersetzen.`;
+    }
     if (istSqlite.value) {
       if (!sicherung.serverUrl) return 'Für den SQLite-Restore fehlt die Adresse des SVWS-Servers (Einstellungen).';
       if (art.value === 'ersetzen' && sicherheitssicherung.value && sicherung.zielordner === null) {
@@ -136,6 +141,7 @@ export const useRestoreStore = defineStore('restore', () => {
     quelle.value = datei;
     pruefStatus.value = 'laeuft';
     pruefFehler.value = null;
+    nurUnterName.value = null;
     // Den Namensvorschlag nur nachführen, solange der Anwender ihn nicht selbst geändert hat.
     const alterVorschlag = schlageSchemanamenVor(vorschlagDatei, vorhandeneSchemas.value, new Date());
     if (neuerName.value === alterVorschlag || neuerName.value === '') {
@@ -146,6 +152,7 @@ export const useRestoreStore = defineStore('restore', () => {
     if (quelle.value?.pfad !== datei.pfad) return; // inzwischen andere Datei gewählt
     if (antwort.ok) {
       pruefStatus.value = 'ok';
+      nurUnterName.value = antwort.daten.qualifiziertFuer ?? null;
     } else {
       pruefStatus.value = 'fehler';
       pruefFehler.value = antwort.fehler;
@@ -223,6 +230,7 @@ export const useRestoreStore = defineStore('restore', () => {
     quelle,
     pruefStatus,
     pruefFehler,
+    nurUnterName,
     art,
     neuerName,
     ersetzenSchema,

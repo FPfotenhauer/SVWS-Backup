@@ -19,6 +19,49 @@ const {
 const ZUGANG = { host: 'db', port: 3306, benutzer: 'u', kennwort: 'geheim', tls: false, zertifikatVertrauen: false };
 const DUMP = '-- MariaDB dump\nCREATE TABLE a (id int);\nINSERT INTO a VALUES (1);\n-- Dump completed\n';
 
+
+const KOPF = '-- MariaDB dump 10.19  Distrib 11.2.6-MariaDB\n--\n-- Host: db    Database: svws_quelle\n-- ------------------------------------------------------\n';
+const DUMP_UNQUALIFIZIERT = `${KOPF}CREATE TABLE \`t\` (id int);\nINSERT INTO \`t\` VALUES (1,'svws_quelle.t');\n/*!50003 CREATE*/ /*!50017 DEFINER=\`u\`@\`h\`*/ /*!50003 TRIGGER tg BEFORE INSERT ON t FOR EACH ROW SET NEW.s=1 */;;\n-- Dump completed\n`;
+const DUMP_QUALIFIZIERT = `${KOPF}CREATE TABLE \`t\` (id int);\n/*!50003 CREATE*/ /*!50017 DEFINER=\`u\`@\`h\`*/ /*!50003 trigger svws_quelle.tg before insert on svws_quelle.t for each row set new.s=1 */;;\n-- Dump completed\n`;
+
+describe('Dump nennt das Quellschema ausdrücklich', () => {
+  let ordner: string;
+  beforeEach(() => (ordner = fs.mkdtempSync(path.join(os.tmpdir(), 'svws-backup-test-qual-'))));
+  afterEach(() => fs.rmSync(ordner, { recursive: true, force: true }));
+  const schreibe = (name: string, inhalt: string | Buffer) => {
+    const p = path.join(ordner, name);
+    fs.writeFileSync(p, inhalt);
+    return p;
+  };
+
+  it('erkennt das Quellschema und lässt Daten und Kommentare unbeachtet', async () => {
+    const r = await pruefeDatei(schreibe('a.sql', DUMP_UNQUALIFIZIERT));
+    expect(r.daten).toMatchObject({ quellschema: 'svws_quelle', qualifiziertFuer: null });
+  });
+
+  it.each([
+    ['unkomprimiert', (t: string) => Buffer.from(t), 'a.sql'],
+    ['gzip', (t: string) => zlib.gzipSync(t), 'a.sql.gz'],
+  ])('findet qualifizierte Definitionen (%s)', async (_n, packe, name) => {
+    const r = await pruefeDatei(schreibe(name, packe(DUMP_QUALIFIZIERT)));
+    expect(r.daten).toMatchObject({ quellschema: 'svws_quelle', qualifiziertFuer: 'svws_quelle' });
+  });
+
+  it('findet Treffer über Blockgrenzen und überspringt riesige INSERT-Zeilen', async () => {
+    const riesig = `INSERT INTO t VALUES ${'(1,\'x\'),'.repeat(200_000)}(2,'svws_quelle.t');\n`;
+    const text = KOPF + riesig + DUMP_QUALIFIZIERT.slice(KOPF.length);
+    const r = await pruefeDatei(schreibe('b.sql', text));
+    expect(r.daten.qualifiziertFuer).toBe('svws_quelle');
+    const ohne = await pruefeDatei(schreibe('c.sql', KOPF + riesig + '-- Dump completed\n'));
+    expect(ohne.daten.qualifiziertFuer).toBeNull();
+  });
+
+  it('kennt kein Quellschema ohne Kopfzeile und sucht dann nicht', async () => {
+    const r = await pruefeDatei(schreibe('d.sql', DUMP.replace('CREATE TABLE a', 'CREATE TABLE svws_quelle.a')));
+    expect(r.daten).toMatchObject({ quellschema: null, qualifiziertFuer: null });
+  });
+});
+
 describe('Hilfsfunktionen', () => {
   it.each([
     ['svws_schule_2026-12-25_090507.sql.gz', 'svws_schule'],
@@ -58,7 +101,10 @@ describe('Dateien', () => {
 
   it('akzeptiert vollständige .sql- und .sql.gz-Dateien', async () => {
     const a = await pruefeDatei(schreibe('a.sql', DUMP));
-    expect(a).toEqual({ ok: true, daten: { pfad: path.join(ordner, 'a.sql'), bytes: Buffer.byteLength(DUMP), komprimiert: false } });
+    expect(a).toEqual({
+      ok: true,
+      daten: { pfad: path.join(ordner, 'a.sql'), bytes: Buffer.byteLength(DUMP), komprimiert: false, quellschema: null, qualifiziertFuer: null },
+    });
     const b = await pruefeDatei(schreibe('b.sql.gz', zlib.gzipSync(DUMP)));
     expect(b.ok).toBe(true);
     expect(b.daten.komprimiert).toBe(true);
@@ -220,6 +266,19 @@ describe('erzeugeRestoredienst', () => {
     const r = await d.starten({ quelle: quelleGz, art: 'neu', schema: 'svws_restore' });
     expect(r.ok).toBe(true);
     expect(Buffer.concat(client.empfangen).toString('utf8')).toBe(DUMP);
+  });
+
+  it('spielt einen Dump mit ausdrücklich genanntem Quellschema nur unter diesem Namen ein', async () => {
+    const q = path.join(ordner, 'svws_quelle_2026-12-25_090507.sql');
+    fs.writeFileSync(q, DUMP_QUALIFIZIERT);
+    const { d, verbindung } = dienst();
+    const r = await d.starten({ quelle: q, art: 'neu', schema: 'svws_andere' });
+    expect(r.ok).toBe(false);
+    expect(r.fehler).toMatch(/„svws_quelle“ verändern/);
+    expect(aufrufe).toEqual([]);
+    expect(verbindung.schemaAnlegen).not.toHaveBeenCalled();
+    const gleich = await dienst({ existiert: true }).d.starten({ quelle: q, art: 'ersetzen', schema: 'svws_quelle', bestaetigung: 'svws_quelle', sicherheitssicherung: false });
+    expect(gleich.ok).toBe(true);
   });
 
   it('ersetzt ein Schema nur nach Bestätigung des Namens', async () => {
