@@ -1,0 +1,117 @@
+# ADR 0008: Wiederherstellen (Restore)
+
+## Status
+
+Proposed
+
+## Kontext
+
+Eine Sicherung ist nur so gut wie ihre Wiederherstellung. SVWS-Backup soll deshalb nicht nur Dumps erzeugen,
+sondern sie auch zurückspielen ([ADR 0001](0001-ziel-umfang-phasen.md)). Ein Restore kann Schuldaten
+unwiderruflich überschreiben und braucht deshalb deutlich mehr Schutz als ein Backup.
+
+Der Dump aus [ADR 0003](0003-mariadb-dump-als-kindprozess.md) enthält keinen `CREATE DATABASE`/`USE`-Befehl und
+`DROP TABLE IF EXISTS` je Tabelle. Tabellen, die im Dump nicht vorkommen, blieben bei einem Restore in ein
+vorhandenes Schema unberührt liegen – das Ergebnis wäre ein Mischstand.
+
+## Entscheidung
+
+### Umfang
+
+* **Phase 1:** Restore eines SQL-Dumps (`.sql`, `.sql.gz`) mit dem Client **`mariadb`** (vorausgesetzt wie
+  `mariadb-dump`; Fallback `mysql`), als Kindprozess ohne Shell, Kennwort per temporärer Optionsdatei wie in
+  ADR 0003. Der Dump wird als Stream (Datei → ggf. gunzip → stdin) übergeben, nie vollständig geladen.
+* **Phase 2:** Restore eines SQLite-Backups (`.sqlite` oder `.zip` mit genau einer SQLite-Datei) über die
+  API des SVWS-Servers. Der Server bietet dafür zwei Endpunkte (geprüft im Quellcode des SVWS-Servers,
+  `APIPrivilegedSchema` und `APIDatabase`, Stand Dezember 2026):
+
+  | Endpunkt | Zugang | Wirkung |
+  |---|---|---|
+  | `POST /api/schema/root/import/sqlite/{schema}` | MariaDB-Benutzer mit Recht, Schemas und Benutzer anzulegen (in der Praxis root) | Legt das Schema an, **ersetzt ein vorhandenes gleichen Namens**, legt den Datenbankbenutzer des Schemas an |
+  | `POST /db/{schema}/import/sqlite` | SVWS-Admin des Schemas bzw. Kompetenz „SQLite-Import“ | Leert das **vorhandene** Schema und importiert hinein |
+
+  Beide erwarten `multipart/form-data` mit dem Teil `database` (SQLite-Datei oder ZIP, erkannt an den
+  Magic-Bytes). Der Root-Endpunkt braucht zusätzlich die Teile `schemaUsername` und `schemaUserPassword` für den
+  Datenbankbenutzer des neuen Schemas. Antwort: JSON (`OperationResponse`) mit dem Log; 200 bei Erfolg, 500
+  mit Log bei Fehlschlag, 400 bei reserviertem Schemanamen, 403 ohne Berechtigung.
+* **Wahl des Endpunkts:** SVWS-Backup nutzt den **Root-Endpunkt** (`/api/schema/root/import/sqlite/{schema}`).
+  Er passt zur Anmeldung mit dem MariaDB-Benutzer ([ADR 0004](0004-anmeldung-und-zugangsdaten.md)) und deckt
+  beide Zielarten ab (neues Schema, vorhandenes ersetzen), analog zu ADR 0017 in SVWS-Import. Der
+  Schema-Endpunkt (`/db/{schema}/import/sqlite`) wird nicht verwendet; er bräuchte eine SVWS-Anmeldung.
+* **Benutzer des Schemas:** Der Root-Import legt einen Datenbankbenutzer an. Die Oberfläche fragt dessen Namen
+  und Kennwort im Restore-Dialog ab (Vorschlag: Name = Schemaname; Kennwortgenerator und -prüfung), zeigt sie
+  nach dem Restore **einmal** an und hält sie nie im Speicher des Renderers über den Dialog hinaus. Wird ein
+  vorhandenes Schema ersetzt, ist zu klären, ob ein bestehender Benutzer dieses Namens erhalten bleibt
+  (siehe Offene Punkte).
+* **Upload:** Der Hauptprozess sendet die Datei als Stream von der Platte (z. B. `fs.openAsBlob` bzw. Stream-Body
+  in `FormData`), nie über den Renderer.
+
+### Ziel und Schutz
+
+* **Standardziel ist ein neues Schema.** Die App schlägt einen freien Namen vor (`<schema>_restore_<JJJJMMTT>`);
+  sie legt es mit `CREATE DATABASE … CHARACTER SET utf8mb4` an und spielt dort ein. Das ist der sichere Weg:
+  prüfen, dann bei Bedarf umbenennen oder umziehen.
+* **Überschreiben eines vorhandenen Schemas** ist ein eigener, bewusst erschwerter Weg:
+  1. Anwender wählt „Vorhandenes Schema ersetzen“ und das Zielschema.
+  2. Die App zeigt Größe, Tabellenzahl und letzte Änderung des Ziels und fordert, dass der Name des
+     Schemas **eingetippt** wird.
+  3. Vorher wird eine **Sicherheitssicherung** des Ziels angeboten und ist **standardmäßig angehakt**
+     (Dump nach ADR 0003 in den Zielordner). Schlägt sie fehl, wird nicht fortgefahren.
+  4. Das Ziel wird per `DROP DATABASE` + `CREATE DATABASE` geleert, nicht nur Tabelle für Tabelle
+     überschrieben, damit kein Mischstand entsteht.
+* **Vorabprüfung der Datei** vor jeder Änderung: Endung, gzip-Lesbarkeit, Schlusszeile `-- Dump completed`.
+  Dateien ohne diese Zeile (abgebrochene Dumps, [ADR 0005](0005-ablage-und-dateien.md)) werden abgelehnt;
+  eine Ausnahme gibt es nicht.
+* Bei SQLite-Sicherungen übernimmt der Server den Import; die App zeigt dessen Log an (Antwort
+  `OperationResponse`), auch bei Fehlschlag. Wie der Server mit Sicherungen älterer Schemaversionen umgeht, ist
+  nicht geprüft.
+* Die Server- und Schemaversion ist nicht prüfbar, bevor sie importiert ist. Die App zeigt deshalb nach dem
+  Restore die Schemaversion an (falls auslesbar) und weist darauf hin, den SVWS-Server das Schema bei Bedarf
+  aktualisieren zu lassen.
+* **Abbruch und Fehler:** Bei einem Fehler mitten im Restore bleibt das Zielschema in unbekanntem Zustand. Die
+  App sagt das deutlich, löscht ein **neu angelegtes** Schema auf Wunsch wieder und löscht ein
+  **ersetztes** Schema nie von selbst (die Sicherheitssicherung ist der Rückweg).
+* Systemschemas (`mysql`, `information_schema`, `performance_schema`, `sys`) sind als Ziel gesperrt.
+* Ein laufender SVWS-Server auf dem Zielschema wird nicht erkannt. Die App warnt beim Überschreiben, dass der
+  Server vorher zu stoppen oder das Schema ihm zu entziehen ist.
+* Je Restore wird eine Zeile in den Verlauf geschrieben (Quelle, Ziel, Ergebnis, ohne Zugangsdaten).
+
+## Begründung
+
+* Neues Schema als Standard macht den häufigsten Fall (Probe, Migration, Katastrophenfall auf frischem
+  Server) ungefährlich.
+* Namen eintippen, Sicherheitssicherung und Ablehnen unvollständiger Dumps decken die drei realen Fehler ab:
+  falsches Ziel, kein Rückweg, kaputte Quelle.
+* `DROP DATABASE` statt Überschreiben vermeidet Mischstände aus alten und neuen Tabellen.
+
+## Alternativen
+
+* Restore nur über die Kommandozeile dokumentieren → ein Backup-Werkzeug ohne Restore lädt zu ungetesteten
+  Sicherungen ein
+* Restore direkt in das vorhandene Schema ohne Leeren → Mischstand
+* Restore in Node mit eigener SQL-Ausführung → dieselben Nachteile wie ein eigener Dump (ADR 0003)
+* Automatischer Rollback bei Fehler → würde ein zweites, ungetestetes Backup/Restore-Gespann voraussetzen; die
+  Sicherheitssicherung ist einfacher und nachvollziehbar
+
+## Konsequenzen
+
+* Die Oberfläche braucht einen Restore-Bereich mit Dateiwahl, Zielwahl und den Bestätigungsschritten.
+* Der Hauptprozess führt hier **schreibende und zerstörende** Anweisungen aus (`CREATE DATABASE`,
+  `DROP DATABASE`); die IPC-Operation `restoreStarten` validiert Schemanamen streng
+  (`[A-Za-z0-9_]{1,64}`, mit Anführungszeichen maskiert) und bekommt eigene Tests.
+* Der MariaDB-Benutzer braucht weitergehende Rechte ([ADR 0004](0004-anmeldung-und-zugangsdaten.md));
+  fehlende Rechte werden vor dem ersten Schreibzugriff gemeldet, soweit abfragbar (`SHOW GRANTS`).
+* Große Restores dauern lange; Fortschritt anhand der gelesenen Bytes der Quelldatei.
+
+## Offene Punkte
+
+* Verhalten von `/api/schema/root/import/sqlite/{schema}` beim Ersetzen eines vorhandenen Schemas: Schema und
+  Benutzer werden laut Beschreibung „ersetzt“; ob bestehende Schema-Benutzer erhalten bleiben und ob der Vorgang bei
+  Fehlern ein halb importiertes Schema hinterlässt, ist an einer Testinstanz zu prüfen.
+* Der Server nimmt den Upload als Byte-Array entgegen (keine Streaming-Verarbeitung, kein erkennbares
+  Größenlimit im Endpunkt). Sehr große Sicherungen belasten den Server-Speicher; ein praktisches Limit ist zu
+  messen und im Handbuch zu nennen.
+* Das Verhalten ist gegen die konkrete Serverversion zu prüfen; die Endpunkte stammen aus dem Entwicklungsstand
+  des SVWS-Servers.
+* Ob ein Restore in ein anderes Schema einer anderen Instanz (Server-zu-Server) eigene Hinweise braucht.
+* Ob Rechteprüfung per `SHOW GRANTS` zuverlässig genug ist oder der Fehler erst beim Ausführen gemeldet wird.

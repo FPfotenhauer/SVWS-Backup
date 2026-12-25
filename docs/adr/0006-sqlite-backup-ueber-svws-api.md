@@ -1,0 +1,71 @@
+# ADR 0006: SQLite-Backup über die API des SVWS-Servers (Phase 2)
+
+## Status
+
+Proposed
+
+## Kontext
+
+Der SVWS-Server erzeugt SQLite-Sicherungen eines Schemas selbst. Nach der SVWS-Dokumentation
+(Datensicherung) geht das per API:
+
+```bash
+curl --user "MARIADBUSER:PASSWORT" -k -X GET \
+  "https://SERVER:PORT/api/schema/export/SCHEMA_NAME/sqlite" \
+  -H 'accept: application/vnd.sqlite3' --output BACKUP.sqlite
+```
+
+Berechtigt sind MariaDB-Administratoren mit Lese- und Schreibrechten auf das Schema sowie SVWS-Benutzer mit der
+Berechtigung für Datensicherung. Das Format ist das, das der AdminClient importieren kann.
+
+## Entscheidung
+
+* Phase 2 ruft `GET /api/schema/export/{schema}/sqlite` mit `Accept: application/vnd.sqlite3` und **Basic Auth
+  mit dem MariaDB-Benutzer** aus [ADR 0004](0004-anmeldung-und-zugangsdaten.md) auf.
+* Der Aufruf läuft im **Electron-Hauptprozess** (`fetch`/`undici`), nicht im Renderer. Die Antwort wird als
+  Stream in `<name>.part` geschrieben ([ADR 0005](0005-ablage-und-dateien.md)); es wird nichts komplett in den
+  Speicher geladen.
+* Der Aufruf bekommt einen **langen, konfigurierbaren Timeout** (Export großer Schemas dauert Minuten) und ist
+  abbrechbar.
+* Die Server-URL wird einmal abgefragt (Schema bleibt aus Phase 1 gewählt). Erlaubt sind nur `http(s)`-Adressen
+  ohne Parameter und Fragment. Eine mit SVWS-Tools bereitgestellte Vorbelegung (`svws-tools-config.js`) wird in
+  der Desktop-App nicht ausgewertet; die Adresse wird manuell eingegeben.
+* HTTP-Fehler werden verständlich übersetzt: 401 (Zugang), 403 (fehlende Berechtigung), 404 (Schema unbekannt),
+  5xx (Serverfehler), Netzfehler/TLS.
+* Der Export gibt es auch als ZIP (`GET /api/schema/export/{schema}/zip`, `application/zip`). Phase 2 nutzt die
+  **SQLite-Datei**; der Restore akzeptiert beide Formen ([ADR 0008](0008-restore.md)).
+* Die **Schemaliste** in Phase 2 kommt von `GET /api/schema/liste/svws` (SVWS-Schemas mit Versionsinformationen,
+  erfordert root-Rechte, 403 sonst). Damit ist die Erkennung eines SVWS-Schemas für Phase 2 gelöst; für Phase 1
+  bleibt sie offen ([ADR 0004](0004-anmeldung-und-zugangsdaten.md)).
+* Dieselbe Adapterschicht kapselt den Restore-Upload (`POST /api/schema/root/import/sqlite/{schema}`).
+* Der SQLite-Export und der Restore sind die Serverfunktionen, die SVWS-Backup nutzt. Gegen Änderungen schützt eine
+  **dünne Adapterschicht** (`electron/svwsApi.cjs`), die den Pfad an einer Stelle kennt.
+* **Selbstsignierte Zertifikate** wie in ADR 0004 nur nach ausdrücklicher Freigabe je Server.
+
+## Begründung
+
+* Der SVWS-Server liefert das SQLite-Format autoritativ; es nachzubauen wäre fehleranfällig.
+* Im Hauptprozess entfallen CORS-Probleme (der Server antwortet mit `Access-Control-Allow-Origin: *` zusammen
+  mit Zugangsdaten, was Chromium ablehnt; siehe SVWS-Foto ADR 0002) und die Speichergrenze des Renderers.
+* Dieselbe Anmeldung und derselbe Dateiweg wie in Phase 1 halten die Oberfläche klein.
+
+## Alternativen
+
+* **Aufruf im Renderer per Axios** (wie SVWS-Import) → CORS-Korrektur nötig, großes Blob im Speicher
+* **SVWS-Benutzer statt MariaDB-Benutzer** → schemaabhängige Anmeldung, Berechtigung „Datensicherung“ nötig;
+  kann später zusätzlich angeboten werden
+* **SQLite selbst aus MariaDB erzeugen** → Format und Schemaabbildung gehören dem SVWS-Server
+
+## Konsequenzen
+
+* Das Werkzeug ist an die Version des SVWS-Servers gekoppelt, die den Endpunkt anbietet. Die unterstützte
+  Mindestversion wird im Handbuch genannt.
+* Das Backup belastet den Server (Erzeugung dort); die Doku empfiehlt `localhost` für Geschwindigkeit. Die App
+  weist darauf hin, wenn sie nicht auf dem Server läuft.
+* Anmeldedaten gehen per Basic Auth über die Leitung; bei `http://` wird gewarnt (ADR 0004).
+
+## Offene Punkte
+
+* Der Export-Endpunkt dokumentiert nur 200 und 403; Fehlerantwort (JSON oder Text) und weitere Statuscodes
+  sind an einer echten Serverversion zu prüfen (OpenAPI des Servers, vgl. `openapi:update` in SVWS-Import).
+* Ob der Server den Dateinamen im `Content-Disposition`-Header liefert und die App ihn übernimmt.
