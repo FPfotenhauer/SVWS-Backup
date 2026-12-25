@@ -65,9 +65,35 @@ export const useSicherungenStore = defineStore('sicherungen', () => {
     return null;
   }
 
+  /**
+   * Löscht mehrere Sicherungen nacheinander. Ein Fehler hält die übrigen nicht auf; die Liste wird danach neu gelesen.
+   * `beiFortschritt` bekommt die Zahl der bearbeiteten Dateien.
+   */
+  async function loeschenMehrere(
+    dateien: SicherungsDatei[],
+    beiFortschritt: (erledigt: number) => void = () => undefined,
+  ): Promise<{ geloescht: number; bytes: number; fehler: { name: string; fehler: string }[] }> {
+    const ergebnis = { geloescht: 0, bytes: 0, fehler: [] as { name: string; fehler: string }[] };
+    let erledigt = 0;
+    for (const datei of dateien) {
+      try {
+        const antwort = await bruecke().sicherungLoeschen(datei.pfad);
+        if (antwort.ok) {
+          ergebnis.geloescht++;
+          ergebnis.bytes += datei.bytes;
+        } else ergebnis.fehler.push({ name: datei.name, fehler: antwort.fehler });
+      } catch (e) {
+        ergebnis.fehler.push({ name: datei.name, fehler: e instanceof Error ? e.message : String(e) });
+      }
+      beiFortschritt(++erledigt);
+    }
+    await laden();
+    return ergebnis;
+  }
+
   async function anzeigen(datei: SicherungsDatei): Promise<void> {
     await bruecke().sicherungAnzeigen(datei.pfad);
   }
 
-  return { offen, liste, laedt, geladen, fehler, filterSchema, schemas, gefiltert, gesamtBytes, laden, oeffnen, schliessen, loeschen, anzeigen };
+  return { offen, liste, laedt, geladen, fehler, filterSchema, schemas, gefiltert, gesamtBytes, laden, oeffnen, schliessen, loeschen, loeschenMehrere, anzeigen };
 });

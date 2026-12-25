@@ -130,14 +130,14 @@ function wiederherstellen(): void {
           <i class="pi pi-folder-open kachel-symbol" aria-hidden="true" />
           <h3>Sicherungen</h3>
         </div>
-        <p class="gedaempft">Vorhandene Sicherungen ansehen, wiederherstellen oder löschen.</p>
+        <p class="gedaempft">Vorhandene Sicherungen ansehen, wiederherstellen, löschen oder aufräumen.</p>
         <div class="kachel-fuss">
           <Button
             label="Verwalten …"
             severity="secondary"
             :disabled="ohneOrdner"
             fluid
-            @click="sicherungen.oeffnen(auswahl.length === 1 ? auswahl[0] : null)"
+            @click="sicherungen.oeffnen()"
           />
         </div>
       </section>

@@ -11,13 +11,16 @@ import { useRestoreStore } from '@/stores/restore';
 import { useSicherungStore } from '@/stores/sicherung';
 import AktionenPanel from '@/components/AktionenPanel.vue';
 import SchemaKarte from '@/components/SchemaKarte.vue';
+import SicherungenVerwaltung from '@/components/SicherungenVerwaltung.vue';
 import StatusKarte from '@/components/StatusKarte.vue';
+import { useSicherungenStore } from '@/stores/sicherungen';
 import { formatBytes } from '@/utils/format';
 import type { SchemaEintrag } from '@/types/bridge';
 
 const sitzung = useSitzungStore();
 const sicherung = useSicherungStore();
 const restore = useRestoreStore();
+const sicherungen = useSicherungenStore();
 const beschaeftigt = computed(() => sicherung.laufend || restore.laeuft);
 const info = computed(() => sitzung.verbindung);
 
@@ -48,6 +51,7 @@ async function abmelden(): Promise<void> {
   sicherung.zuruecksetzen();
   restore.schliessen();
   restore.rueckfragenVerwerfen();
+  sicherungen.schliessen();
   await sitzung.abmelden();
 }
 </script>
@@ -135,8 +139,11 @@ async function abmelden(): Promise<void> {
     </section>
 
     <aside class="seitenspalte">
-      <SchemaKarte :auswahl="ausgewaehlteNamen" />
-      <AktionenPanel :auswahl="ausgewaehlteNamen" />
+      <SicherungenVerwaltung v-if="sicherungen.offen" :auswahl="ausgewaehlteNamen" />
+      <template v-else>
+        <SchemaKarte :auswahl="ausgewaehlteNamen" />
+        <AktionenPanel :auswahl="ausgewaehlteNamen" />
+      </template>
       <StatusKarte />
     </aside>
   </div>

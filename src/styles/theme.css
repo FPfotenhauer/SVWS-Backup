@@ -747,3 +747,90 @@ form.restore {
   gap: 0.6rem;
   cursor: pointer;
 }
+
+/* Sicherungen verwalten (ADR 0015) */
+.verwaltung-kopf {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.verwaltung-kopf h2 {
+  flex: 1;
+}
+
+.verwaltung-bereich {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.verwaltung-ueberblick {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.verwaltung-summe {
+  font-size: 1rem;
+}
+
+.aufraeumen {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  background: var(--app-bg);
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+}
+
+.aufraeumen h3,
+.aufraeumen p {
+  margin: 0;
+}
+
+.aufraeumen-zeile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.aufraeumen-vorgaben {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.aufraeumen-fuss {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.verwaltung-werkzeuge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.verwaltung-abstand {
+  flex: 1;
+}
+
+.verwaltung-fehler,
+.verwaltung-liste {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.verwaltung-lauf p {
+  margin: 0 0 0.4rem;
+}
+
+/* Zeilen, die das Aufräumen löschen würde */
+.p-datatable-tbody > tr.wird-geloescht > td {
+  background: color-mix(in srgb, var(--backup-danger) 10%, transparent);
+}
+
+.verwaltung-bereich i {
+  margin-right: 0.4rem;
+}

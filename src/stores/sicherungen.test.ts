@@ -73,3 +73,17 @@ describe('Verwaltung der Sicherungen', () => {
     expect(store.liste).toHaveLength(4);
   });
 });
+
+describe('Mehrere Sicherungen löschen', () => {
+  beforeEach(() => setActivePinia(createPinia()));
+
+  it('löscht nacheinander, sammelt Fehler und liest die Liste neu', async () => {
+    const { b, store } = aufbau();
+    b.sicherungLoeschen.mockImplementation(async (pfad: string) => (pfad === '/b/a2' ? { ok: false, fehler: 'gesperrt' } : { ok: true, daten: {} }));
+    const stand: number[] = [];
+    const e = await store.loeschenMehrere([LISTE[0], LISTE[2], LISTE[1]], (n) => stand.push(n));
+    expect(e).toEqual({ geloescht: 2, bytes: 20, fehler: [{ name: 'a2', fehler: 'gesperrt' }] });
+    expect(stand).toEqual([1, 2, 3]);
+    expect(b.restoreDateien).toHaveBeenCalledTimes(1);
+  });
+});
