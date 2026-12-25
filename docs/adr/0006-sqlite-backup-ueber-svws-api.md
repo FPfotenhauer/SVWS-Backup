@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Accepted (Export umgesetzt; der Restore über die API folgt in einem eigenen Schritt, siehe [ADR 0008](0008-restore.md))
 
 ## Kontext
 
@@ -63,6 +63,26 @@ Berechtigung für Datensicherung. Das Format ist das, das der AdminClient import
 * Das Backup belastet den Server (Erzeugung dort); die Doku empfiehlt `localhost` für Geschwindigkeit. Die App
   weist darauf hin, wenn sie nicht auf dem Server läuft.
 * Anmeldedaten gehen per Basic Auth über die Leitung; bei `http://` wird gewarnt (ADR 0004).
+
+## Umsetzung
+
+* `electron/svwsApi.cjs` kapselt Pfad, Adressprüfung, Fehlerübersetzung und den Sicherungsdienst. Verwendet werden
+  die Node-Module `http`/`https` (kein zusätzliches Paket); Aufrufe nur im Hauptprozess.
+* **Anmeldung:** Basic Auth mit dem MariaDB-Benutzer der Sitzung. Das Kennwort steht nur in der Kopfzeile und wird aus
+  Fehlermeldungen entfernt. **Weiterleitungen werden nicht befolgt**, damit keine Zugangsdaten woandershin gehen.
+* **Serveradresse:** in den Einstellungen ([ADR 0011](0011-einstellungen-und-sicherungsordner.md)), in der Entwicklung
+  vorbelegt aus `VITE_SVWS_URL`. Geprüft wird vor jedem Aufruf (nur `http(s)`, keine Zugangsdaten, Parameter, Anker).
+* **Zertifikat:** Ein selbst signiertes Zertifikat wird nur nach ausdrücklicher Freigabe akzeptiert; die Freigabe
+  hängt an der Origin (Schema, Host, Port) der gespeicherten Adresse und entfällt bei einer anderen Adresse.
+* **Ablauf je Schema:** Stream nach `<name>.part`, SHA-256, Ablage ohne Überschreiben als
+  `<schema>_<JJJJ-MM-TT>_<HHMMSS>.sqlite` (Rechte 0600). Verworfen wird bei HTTP-Fehler, abgebrochener oder
+  unvollständiger Übertragung (`Content-Length`) und wenn die Antwort nicht mit der SQLite-Kennung beginnt.
+* **Zeitlimit:** 15 Minuten ohne Daten vom Server (das Erzeugen großer Schemas dauert); abbrechbar.
+* Mehrere Schemas laufen nacheinander mit demselben Ablauf und Verlauf wie der SQL-Dump
+  ([ADR 0010](0010-arbeitsbereich-auswahl-und-aktionen.md)). Dump, SQLite-Sicherung und Restore laufen nie gleichzeitig.
+* Geprüft mit Tests gegen einen lokalen HTTP-Server (Statuscodes, Auth-Kopf, Abbruch, Timeout, Abbruch der
+  Übertragung, Nicht-SQLite-Antwort) und einem selbst signierten HTTPS-Server (ohne Freigabe abgelehnt, mit Freigabe
+  geladen). Ein Lauf gegen einen echten SVWS-Server steht noch aus.
 
 ## Offene Punkte
 

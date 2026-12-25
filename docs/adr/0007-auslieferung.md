@@ -17,8 +17,8 @@ Kindprozesse, Dateisystem und das MariaDB-Protokoll und kann deshalb nicht im Br
   * Linux: **AppImage**
   * kein macOS-Paket, solange dafür kein Bedarf besteht
 * `appId`: `de.skinwalker.svws-backup`, Produktname **SVWS Backup**; eigenes Icon (`build/icon.svg` und
-  `build/icon.png`, 256×256) nach der Vorlage in SVWS-Import ADR 0016, visuell von den anderen Tools
-  unterscheidbar.
+  `build/icon.png`, 256×256) nach der Vorlage in SVWS-Import ADR 0016, in Emerald
+  ([ADR 0009](0009-design-system.md)) und mit eigenem Motiv (Datenbank mit Haken).
 * Artefakte: `SVWS-Backup-Setup-<version>.exe`, `SVWS-Backup-<version>.AppImage`; Release über GitHub wie bei
   den anderen Tools (`npm run release`).
 * **Keine Web-App-Variante** und kein ZIP für `/app/`. Die Aufnahme in die Kachelübersicht der SVWS-Tools

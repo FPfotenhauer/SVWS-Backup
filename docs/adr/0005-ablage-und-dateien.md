@@ -12,8 +12,9 @@ darf nicht wie eine gültige Sicherung aussehen.
 
 ## Entscheidung
 
-* **Zielordner:** wählbar über den Dateidialog des Betriebssystems, der zuletzt gewählte Ordner wird gemerkt.
-  Es gibt keinen Standardordner innerhalb des Programmverzeichnisses.
+* **Sicherungsordner:** ein Ordner für die gesamte App, gewählt in den Einstellungen über den Dateidialog des
+  Betriebssystems und gemerkt ([ADR 0011](0011-einstellungen-und-sicherungsordner.md)). Dumps werden dort abgelegt,
+  der Restore bietet die Dateien daraus an. Es gibt keinen Standardordner innerhalb des Programmverzeichnisses.
 * **Dateiname:** `<schema>_<JJJJ-MM-TT>_<HHMMSS>.sql` bzw. `.sql.gz`
   (Phase 2: `<schema>_<JJJJ-MM-TT>_<HHMMSS>.sqlite`). Zeit in lokaler Zeit; Schemaname wird auf
   Buchstaben, Ziffern, `_`, `-` und `.` bereinigt. Eine vorhandene Datei wird **nie** überschrieben.

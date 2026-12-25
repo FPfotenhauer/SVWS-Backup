@@ -9,10 +9,165 @@ export interface AppInfo {
   version: string;
 }
 
+/** Eingabe der Anmeldemaske (ADR 0004). Das Kennwort geht nur in den Hauptprozess und kommt nie zurück. */
+export interface Anmeldedaten {
+  host: string;
+  port: number;
+  benutzer: string;
+  kennwort: string;
+  /** Nur für Tests und Sonderfälle; die Anmeldemaske sendet nichts (lokal ohne TLS, sonst TLS). */
+  tls?: boolean;
+  zertifikatVertrauen?: boolean;
+}
+
+/** Angemeldete Verbindung ohne Zugangsdaten. */
+export interface Verbindungsinfo {
+  host: string;
+  port: number;
+  benutzer: string;
+  serverVersion: string;
+  /** `true`, wenn das Kennwort unverschlüsselt zu einem fremden Host geht. */
+  unverschluesselt: boolean;
+}
+
+export interface SchemaEintrag {
+  name: string;
+  tabellen: number;
+  bytes: number;
+}
+
+/** `auto`: lokal ohne TLS, sonst mit TLS; `ein`: immer TLS; `aus`: nie TLS. */
+export interface DatenbankTls {
+  modus: 'auto' | 'ein' | 'aus';
+  /** Selbst signiertes Zertifikat der Datenbank akzeptieren (nur mit TLS). */
+  zertifikatVertrauen: boolean;
+}
+
+export interface Einstellungen {
+  /** Sicherungsordner der gesamten App (Ziel der Sicherungen, Quelle beim Wiederherstellen). */
+  zielordner: string | null;
+  /** `true`, wenn der Ordner nicht gewählt, sondern die Voreinstellung (Entwicklung, `.env`) ist. */
+  voreinstellung: boolean;
+  /** Adresse des SVWS-Servers für die SQLite-Sicherung (ADR 0006). */
+  serverUrl: string | null;
+  /** `true`, wenn die Adresse die Voreinstellung der Entwicklungsumgebung (`.env`) ist. */
+  serverVoreinstellung: boolean;
+  /** Selbst signiertes Zertifikat ist für genau diese Adresse freigegeben. */
+  selbstsigniert: boolean;
+  /** TLS zur MariaDB (gilt ab der nächsten Anmeldung). */
+  datenbankTls: DatenbankTls;
+}
+
+/** Eine Sicherungsdatei im Sicherungsordner oder per Dateidialog gewählt. */
+export interface SicherungsDatei {
+  name: string;
+  pfad: string;
+  bytes: number;
+  /** Änderungszeit in Millisekunden seit 1970. */
+  geaendert: number;
+  /** Aus dem Dateinamen abgeleiteter Schemaname, sonst `null`. */
+  schema: string | null;
+}
+
+export interface DateiPruefung {
+  pfad: string;
+  bytes: number;
+  komprimiert: boolean;
+}
+
+export interface ZielInfo {
+  existiert: boolean;
+  tabellen: number;
+  bytes: number;
+  /** ISO-Zeitpunkt der letzten Änderung einer Tabelle, falls bekannt. */
+  geaendert: string | null;
+}
+
+export type RestorePhase = 'pruefen' | 'sicherheitssicherung' | 'vorbereiten' | 'einspielen';
+
+export interface RestoreFortschritt {
+  phase: RestorePhase;
+  dauerMs: number;
+  bytesGelesen?: number;
+  bytesGesamt?: number;
+}
+
+export interface RestoreErgebnis {
+  schema: string;
+  art: 'neu' | 'ersetzen';
+  bytes: number;
+  dauerMs: number;
+  /** Pfad der Sicherheitssicherung des ersetzten Schemas, sonst `null`. */
+  sicherung: string | null;
+}
+
+/** Zusatzangaben bei einem fehlgeschlagenen Restore. */
+export interface RestoreFehlerDetails {
+  /** Das Zielschema wurde schon verändert und ist unvollständig. */
+  schemaUnvollstaendig?: boolean;
+  schema?: string;
+  /** Das Zielschema hat dieser Vorgang neu angelegt (und darf deshalb wieder gelöscht werden). */
+  neuAngelegt?: boolean;
+  sicherung?: string | null;
+}
+
+export interface DumpFortschritt {
+  bytesGelesen: number;
+  bytesGeschrieben: number;
+  /** Nur beim SQLite-Export und nur, wenn der Server die Größe vorab nennt. */
+  bytesGesamt?: number;
+  dauerMs: number;
+}
+
+export interface DumpErgebnis {
+  datei: string;
+  bytes: number;
+  bytesUnkomprimiert: number;
+  sha256: string;
+  komprimiert: boolean;
+  dauerMs: number;
+}
+
+export interface SqliteErgebnis {
+  datei: string;
+  bytes: number;
+  sha256: string;
+  dauerMs: number;
+}
+
+export type Ergebnis<T, F = object> = { ok: true; daten: T } | ({ ok: false; fehler: string; abgebrochen?: boolean } & F);
+
 /** Die vom Electron-Preload bereitgestellte Brücke (`electron/preload.cjs`). */
 export interface SvwsBackupBridge {
   appInfo(): Promise<AppInfo>;
   werkzeugeSuchen(): Promise<Werkzeuge>;
+  verbinden(eingabe: Anmeldedaten): Promise<Ergebnis<Verbindungsinfo>>;
+  schemata(): Promise<Ergebnis<SchemaEintrag[]>>;
+  abmelden(): Promise<void>;
+  einstellungen(): Promise<Einstellungen>;
+  zielordnerWaehlen(): Promise<Einstellungen>;
+  dumpStarten(eingabe: { schema: string; komprimieren: boolean }): Promise<Ergebnis<DumpErgebnis>>;
+  dumpAbbrechen(): Promise<void>;
+  beiDumpFortschritt(rueckruf: (fortschritt: DumpFortschritt) => void): () => void;
+  datenbankSetzen(eingabe: DatenbankTls): Promise<Ergebnis<Einstellungen>>;
+  serverSetzen(eingabe: { url: string; selbstsigniert: boolean }): Promise<Ergebnis<Einstellungen>>;
+  sqliteStarten(eingabe: { schema: string }): Promise<Ergebnis<SqliteErgebnis>>;
+  sqliteAbbrechen(): Promise<void>;
+  beiSqliteFortschritt(rueckruf: (fortschritt: DumpFortschritt) => void): () => void;
+  restoreDateien(): Promise<SicherungsDatei[]>;
+  restoreDateiWaehlen(): Promise<SicherungsDatei | null>;
+  restorePruefen(pfad: string): Promise<Ergebnis<DateiPruefung>>;
+  restoreZielInfo(schema: string): Promise<Ergebnis<ZielInfo>>;
+  restoreStarten(eingabe: {
+    quelle: string;
+    art: 'neu' | 'ersetzen';
+    schema: string;
+    bestaetigung?: string;
+    sicherheitssicherung: boolean;
+  }): Promise<Ergebnis<RestoreErgebnis, RestoreFehlerDetails>>;
+  restoreAbbrechen(): Promise<void>;
+  restoreNeuesSchemaLoeschen(schema: string): Promise<Ergebnis<{ schema: string }>>;
+  beiRestoreFortschritt(rueckruf: (fortschritt: RestoreFortschritt) => void): () => void;
 }
 
 declare global {

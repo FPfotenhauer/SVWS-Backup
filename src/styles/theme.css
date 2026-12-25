@@ -1,0 +1,489 @@
+/* =============================================================================
+   Design-System der SVWS-Apps (ADR 0009) für SVWS-Backup
+   -----------------------------------------------------------------------------
+   Die Farben stehen als eigene CSS-Variablen unter ":root" (hell) und
+   ":root.dark" (dunkel) — keine Abhängigkeit von PrimeVue-internen Tokens.
+   Die Namen ohne Präfix (--accent, --surface, --app-*) sind die gemeinsame
+   Tokenliste aller SVWS-Apps; was nur SVWS-Backup braucht, trägt das Präfix
+   --backup-.
+   ============================================================================= */
+
+:root {
+  /* --- Gemeinsame Tokens der SVWS-Apps ------------------------------------- */
+  --accent: #059669;
+  --accent-hover: #047857;
+  --bg-a: #edfbf4;
+  --bg-b: #f0fdf9;
+  --surface: #ffffff;
+  --app-bg: #f8fafc;
+  --app-accent: #059669;
+  --app-ink: #1e293b;
+  --app-border: #cbd5e1;
+
+  /* PrimeVue-Primärfarbe fest auf Emerald. */
+  --p-primary-color: #059669;
+  --p-primary-hover-color: #047857;
+
+  /* --- SVWS-Backup-Tokens (fachliche Bedeutung, unabhängig vom Akzent) ----- */
+  --backup-muted: #64748b; /* Hinweise, Beschriftungen */
+  --backup-ok: #15803d; /* Sicherung erfolgreich */
+  --backup-warning: #b45309; /* Warnung, z. B. unverschlüsselte Verbindung */
+  --backup-danger: #dc2626; /* Fehler */
+  --backup-shadow-raised: 0 4px 12px rgba(0, 0, 0, 0.18), 0 0 0 1px var(--app-border);
+
+  color-scheme: light;
+
+  /* Desktop-Dichte: 14px lesen sich auf dem Desktop kompakter als die 16px eines Web-Layouts. */
+  font-size: 14px;
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+:root.dark {
+  --accent: #34d399;
+  --accent-hover: #6ee7b7;
+  --bg-a: #091c19;
+  --bg-b: #0c1a14;
+  --surface: #142b25;
+  --app-bg: #0d201c;
+  --app-accent: #34d399;
+  --app-ink: #f1f5f9;
+  --app-border: #2a4040;
+
+  --p-primary-color: #34d399;
+  --p-primary-hover-color: #6ee7b7;
+
+  --backup-muted: #94a3b8;
+  --backup-ok: #4ade80;
+  --backup-warning: #fbbf24;
+  --backup-danger: #f87171;
+  --backup-shadow-raised: 0 4px 12px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--app-border);
+
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  /* Emerald-Hintergrund der SVWS-Apps; im Dunkelmodus über die :root.dark-Variablen.
+     Der allererste Anstrich (bevor JS lädt) steht in index.html. */
+  background:
+    radial-gradient(circle at 10% 20%, rgba(5, 150, 105, 0.1), transparent 38%),
+    radial-gradient(circle at 90% 15%, rgba(15, 143, 143, 0.1), transparent 30%),
+    linear-gradient(140deg, var(--bg-a), var(--bg-b));
+  color: var(--app-ink);
+  overscroll-behavior: none;
+}
+
+/* Native Pfeile in Zahlenfeldern ausblenden (ADR 0009). */
+input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
+/* "App statt Website": UI-Text nicht markierbar; nur Eingaben und Ergebnisse (Pfade, Prüfsumme). */
+:root {
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+input,
+textarea,
+.p-inputtext,
+.p-inputnumber-input,
+.auswaehlbar {
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: auto;
+}
+
+/* Schlanke Scrollleisten. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--backup-muted) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--backup-muted);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Dichte Tabellenzeilen wie in nativen Listen. */
+.p-datatable-table {
+  font-size: 0.9rem;
+}
+.p-datatable-thead > tr > th {
+  padding-block: 0.3rem;
+  padding-inline: 0.6rem;
+}
+.p-datatable-tbody > tr > td {
+  padding-block: 0.25rem;
+  padding-inline: 0.6rem;
+}
+
+/* Overlays: knapper Schatten statt Web-Schlagschatten. */
+.p-dialog,
+.p-menu,
+.p-popover,
+.p-select-overlay {
+  box-shadow: var(--backup-shadow-raised);
+}
+
+/* =============================================================================
+   Layout der App
+   ============================================================================= */
+
+.huelle {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.kopfleiste {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--app-border);
+}
+
+.marke {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: var(--accent);
+  font-size: 1.15rem;
+}
+
+.marke-name {
+  font-weight: 700;
+  color: var(--app-ink);
+}
+
+.kopf-rechts {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.version,
+.gedaempft {
+  color: var(--backup-muted);
+}
+
+.version {
+  font-size: 0.85rem;
+}
+
+.inhalt {
+  flex: 1;
+  display: flex;
+  width: 100%;
+  padding: 1.25rem;
+}
+
+.stapel {
+  display: grid;
+  gap: 1rem;
+  width: 100%;
+  align-content: start;
+}
+
+/* Anmeldung: mittig im Fenster (die Höhe der Kopfleiste wird unten ausgeglichen). */
+.inhalt--zentriert {
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 3.5rem;
+}
+.inhalt--zentriert .stapel {
+  max-width: 34rem;
+}
+
+/* Arbeitsbereich: linksbündig mit Abstand zum Fensterrand, Aktionen rechts. */
+.inhalt--breit {
+  align-items: flex-start;
+}
+
+.arbeitsbereich {
+  display: grid;
+  grid-template-columns: minmax(22rem, 32rem) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .arbeitsbereich {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .aktionen-panel {
+    position: static;
+    max-height: none;
+  }
+}
+
+.aktionen-panel {
+  gap: 1rem;
+  /* Bleibt beim Scrollen der Schemaliste im Blick; bei wenig Höhe scrollt es selbst. */
+  position: sticky;
+  top: 1.25rem;
+  max-height: calc(100vh - 6rem);
+  overflow-y: auto;
+}
+
+.aktion {
+  display: grid;
+  gap: 0.6rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--app-border);
+}
+
+.aktion h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.aktion p {
+  margin: 0;
+}
+
+.aktion--folgt {
+  opacity: 0.75;
+}
+
+.karte {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.1rem 1.25rem;
+  background: var(--surface);
+  border: 1px solid var(--app-border);
+  border-radius: 6px;
+}
+
+.karte h2,
+.kartenkopf p {
+  margin: 0;
+}
+
+.karte h2 {
+  font-size: 1.15rem;
+}
+
+.kartenkopf {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.aktionen {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* Anmeldemaske: Host und Port nebeneinander, der Rest volle Breite. */
+.formular {
+  grid-template-columns: 1fr 8rem;
+  max-width: 34rem;
+  gap: 0.9rem 1rem;
+}
+
+.feld {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.feld label {
+  font-weight: 600;
+}
+
+.feld--voll,
+.formular h2 {
+  grid-column: 1 / -1;
+}
+
+.formular .aktionen {
+  justify-content: flex-end;
+}
+
+.haken {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.haken label {
+  font-weight: normal;
+}
+
+.zeile {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.ordner {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.laeuft {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.ergebnis dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 1rem;
+  margin: 0.4rem 0 0;
+}
+
+.ergebnis dt {
+  font-weight: 600;
+}
+
+.ergebnis dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.mono {
+  font-family: ui-monospace, 'Cascadia Mono', monospace;
+  font-size: 0.8rem;
+}
+
+.verlauf summary {
+  cursor: pointer;
+  margin-bottom: 0.5rem;
+}
+
+.ok {
+  color: var(--backup-ok);
+}
+
+.fehlt {
+  color: var(--backup-danger);
+}
+
+/* Zahlenspalten rechtsbündig; PrimeVue setzt `text-align` mit höherer Spezifität. */
+.p-datatable-thead > tr > th.zahl,
+.p-datatable-tbody > tr > td.zahl {
+  text-align: right;
+}
+.p-datatable-thead > tr > th.zahl .p-datatable-column-header-content {
+  justify-content: flex-end;
+}
+
+/* =============================================================================
+   Dialoge: Einstellungen und Wiederherstellen
+   ============================================================================= */
+
+.einstellungen,
+.restore {
+  display: grid;
+  gap: 1.1rem;
+}
+
+.einstellung,
+.restore-abschnitt {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.einstellung h3,
+.restore-abschnitt h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.einstellung p,
+.restore-abschnitt p {
+  margin: 0;
+}
+
+.werkzeuge {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0;
+}
+
+.werkzeuge dt {
+  font-weight: 600;
+}
+
+.werkzeuge dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.ziel {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.ziel-details {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0 0 0.4rem 1.9rem;
+}
+
+.ziel-details label {
+  font-weight: 600;
+}
+
+.ergebnis p {
+  margin: 0.25rem 0 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Grid-Kinder dürfen schmaler werden als ihr Inhalt (Schemaliste in der schmalen Spalte). */
+.karte > * {
+  min-width: 0;
+}

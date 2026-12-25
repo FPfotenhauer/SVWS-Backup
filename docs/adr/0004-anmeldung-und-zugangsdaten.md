@@ -34,18 +34,21 @@ Sorgfalt von SVWS-Import ADR 0011 und ADR 0017 (root-Zugang).
 ### Zugangsdaten
 
 * Das Kennwort liegt **nur im Arbeitsspeicher des Hauptprozesses**, nie im Renderer, nie in Pinia, nie im
-  `localStorage`. Der Renderer erhält nach der Anmeldung eine Sitzungskennung, keine Zugangsdaten.
+  `localStorage`. Der Hauptprozess hält genau eine Sitzung; der Renderer erhält nach der Anmeldung nur Host, Port, Benutzer und Serverversion, keine Zugangsdaten.
 * Gespeichert werden (`localStorage`) nur Host, Port, Benutzer und Server-URL – **kein Kennwort**.
 * „Kennwort merken“ ist in Phase 1 **nicht** vorgesehen. Falls gewünscht, dann wie in SVWS-Foto ADR 0006:
   Electron `safeStorage`, nur mit echtem Schlüsselspeicher, gebunden an Host/Port/Benutzer.
 * Kennwörter erscheinen **nie** in Logs, Fehlermeldungen, Exportdateien oder IPC-Fehlern. Fehlertexte aus
   Kindprozess und Treiber werden vor der Anzeige bereinigt.
 * **Abmelden** und Beenden der App verwerfen die Zugangsdaten und beenden laufende Vorgänge nach Rückfrage.
-* **Verschlüsselung:** Die Maske bietet TLS zur Datenbank an. Eine unverschlüsselte Verbindung ist zulässig
-  (üblich im Schulnetz, auf `localhost` ohnehin), wird aber mit sichtbarem Hinweis gewarnt, ausgenommen
-  `localhost`/`127.0.0.1`/`[::1]`.
-* **Selbstsignierte Zertifikate** (DB-TLS und SVWS-Server in Phase 2): nur nach ausdrücklicher Freigabe durch
-  den Anwender, je Host, nur bis zum Programmende (wie SVWS-Foto ADR 0006).
+* **Verschlüsselung:** Die Maske hat keine Auswahl dazu; TLS zur MariaDB steht in den Einstellungen
+  ([ADR 0011](0011-einstellungen-und-sicherungsordner.md)) und gilt ab der nächsten Anmeldung: **automatisch**
+  (`localhost`/`127.0.0.1`/`[::1]` ohne TLS, jeder andere Host mit TLS und geprüftem Zertifikat), **immer TLS** oder
+  **nie TLS**. Dazu die Freigabe eines selbst signierten Datenbankzertifikats (nur mit TLS). Der Hauptprozess nimmt
+  TLS-Angaben nur aus den Einstellungen, nicht aus der Oberfläche. Die Client-Programme laufen immer über TCP
+  (`protocol=tcp`), damit `localhost` nicht auf den Unix-Socket eines anderen Servers fällt.
+* **Selbstsignierte Zertifikate des SVWS-Servers** (SQLite-Sicherung): nur nach ausdrücklicher Freigabe in den
+  Einstellungen, gebunden an die Serveradresse ([ADR 0006](0006-sqlite-backup-ueber-svws-api.md)).
 
 ## Begründung
 
@@ -69,7 +72,7 @@ Sorgfalt von SVWS-Import ADR 0011 und ADR 0017 (root-Zugang).
 * Der Hauptprozess braucht einen Treiber für Verbindungstest und Abfragen (z. B. `mariadb` Connector/Node.js)
   zusätzlich zu `mariadb-dump`.
 * Das Handbuch muss ein Rechtekonzept für einen **eigenen Sicherungsbenutzer** empfehlen
-  (Backup: `SELECT`, `SHOW VIEW`, `TRIGGER`, `EVENT`, `LOCK TABLES` auf das Schema; Phase 2 laut Server-Doku
+  (Backup: `SELECT`, `SHOW VIEW`, `TRIGGER`, `EVENT`, `LOCK TABLES` und `EXECUTE` auf das Schema; Phase 2 laut Server-Doku
   Lese- und Schreibrechte; Restore zusätzlich `CREATE`, `DROP`, `ALTER`, `INSERT`, `INDEX`, `REFERENCES`,
   `CREATE ROUTINE`, `ALTER ROUTINE`, `CREATE VIEW`), statt `root` zu verwenden. Empfohlen sind zwei getrennte
   Benutzer für Sicherung und Wiederherstellung.

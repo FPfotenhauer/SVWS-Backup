@@ -1,0 +1,251 @@
+<script setup lang="ts">
+import { computed, watch } from 'vue';
+import Button from 'primevue/button';
+import Checkbox from 'primevue/checkbox';
+import Column from 'primevue/column';
+import DataTable from 'primevue/datatable';
+import Dialog from 'primevue/dialog';
+import InputText from 'primevue/inputtext';
+import Message from 'primevue/message';
+import ProgressBar from 'primevue/progressbar';
+import RadioButton from 'primevue/radiobutton';
+import Select from 'primevue/select';
+import { useRestoreStore } from '@/stores/restore';
+import { useSicherungStore } from '@/stores/sicherung';
+import { useSitzungStore } from '@/stores/sitzung';
+import { formatBytes, formatDatumZeit } from '@/utils/format';
+import type { RestorePhase } from '@/types/bridge';
+
+const restore = useRestoreStore();
+const sicherung = useSicherungStore();
+const sitzung = useSitzungStore();
+
+const sichtbar = computed({
+  get: () => restore.offen,
+  set: (wert: boolean) => {
+    if (!wert) restore.schliessen();
+  },
+});
+
+const PHASEN: Record<RestorePhase, string> = {
+  pruefen: 'Sicherung wird geprüft …',
+  sicherheitssicherung: 'Sicherheitssicherung des Zielschemas wird angelegt …',
+  vorbereiten: 'Zielschema wird vorbereitet …',
+  einspielen: 'Daten werden eingespielt …',
+};
+const phasenText = computed(() => (restore.fortschritt ? PHASEN[restore.fortschritt.phase] : PHASEN.pruefen));
+const prozent = computed(() => {
+  const f = restore.fortschritt;
+  if (!f || f.phase !== 'einspielen' || !f.bytesGesamt) return null;
+  return Math.min(100, Math.round(((f.bytesGelesen ?? 0) / f.bytesGesamt) * 100));
+});
+
+/** Vorhandenes Schema ersetzen: Zielinformationen für die Bestätigung nachladen. */
+watch(
+  () => [restore.art, restore.ersetzenSchema] as const,
+  ([art, schema]) => {
+    if (art === 'ersetzen' && schema !== null) void restore.zielInfoLaden();
+  },
+);
+
+/** Nach Erfolg oder einem Fehler, der das Zielschema verändert hat, die Schemaliste aktualisieren. */
+watch(
+  () => [restore.ergebnis, restore.fehler?.schemaUnvollstaendig] as const,
+  ([ergebnis, unvollstaendig]) => {
+    if (ergebnis || unvollstaendig) void sitzung.schemataLaden();
+  },
+);
+
+const auswahlDatei = computed({
+  get: () => restore.dateien.find((d) => d.pfad === restore.quelle?.pfad) ?? null,
+  set: () => undefined,
+});
+const quelleAusserhalb = computed(() => restore.quelle !== null && !restore.dateien.some((d) => d.pfad === restore.quelle?.pfad));
+const ersetzen = computed(() => restore.art === 'ersetzen');
+const startText = computed(() => (ersetzen.value ? 'Schema ersetzen' : 'Wiederherstellen'));
+
+async function neuesSchemaLoeschen(): Promise<void> {
+  if (await restore.neuesSchemaLoeschen()) await sitzung.schemataLaden();
+}
+</script>
+
+<template>
+  <Dialog
+    v-model:visible="sichtbar"
+    modal
+    header="Wiederherstellen"
+    :closable="!restore.laeuft"
+    :close-on-escape="!restore.laeuft"
+    :style="{ width: '50rem' }"
+    :breakpoints="{ '960px': '94vw' }"
+  >
+    <!-- Erfolg -->
+    <div v-if="restore.ergebnis" class="restore">
+      <Message severity="success" :closable="false">
+        <div class="ergebnis">
+          <strong>Wiederherstellung abgeschlossen</strong>
+          <dl>
+            <dt>Schema</dt>
+            <dd class="auswaehlbar">{{ restore.ergebnis.schema }}</dd>
+            <dt>Daten</dt>
+            <dd>{{ formatBytes(restore.ergebnis.bytes) }} (Sicherungsdatei), {{ Math.round(restore.ergebnis.dauerMs / 1000) }} s</dd>
+            <template v-if="restore.ergebnis.sicherung">
+              <dt>Vorheriger Stand</dt>
+              <dd class="auswaehlbar">{{ restore.ergebnis.sicherung }}</dd>
+            </template>
+          </dl>
+        </div>
+      </Message>
+    </div>
+
+    <!-- Läuft -->
+    <div v-else-if="restore.laeuft" class="restore" role="status">
+      <p>{{ phasenText }}</p>
+      <ProgressBar v-if="prozent !== null" :value="prozent" />
+      <ProgressBar v-else mode="indeterminate" style="height: 0.6rem" />
+      <p class="gedaempft">
+        Der Vorgang kann einige Minuten dauern. Beim Abbrechen bleibt das Zielschema unvollständig.
+      </p>
+    </div>
+
+    <!-- Eingabe -->
+    <div v-else class="restore">
+      <Message v-if="restore.fehler" severity="error" :closable="false" role="alert">
+        <div class="ergebnis">
+          <strong>{{ restore.fehler.abgebrochen ? 'Abgebrochen' : 'Wiederherstellung fehlgeschlagen' }}</strong>
+          <p>{{ restore.fehler.fehler }}</p>
+          <p v-if="restore.fehler.schemaUnvollstaendig">
+            Das Zielschema „{{ restore.fehler.schema }}“ ist unvollständig und sollte nicht verwendet werden.
+          </p>
+          <p v-if="restore.fehler.sicherung">
+            Der vorherige Stand liegt als Sicherung unter: <span class="auswaehlbar">{{ restore.fehler.sicherung }}</span>
+          </p>
+          <div v-if="restore.fehler.schemaUnvollstaendig && restore.fehler.neuAngelegt">
+            <Button
+              label="Neu angelegtes Schema löschen"
+              icon="pi pi-trash"
+              severity="danger"
+              outlined
+              size="small"
+              @click="neuesSchemaLoeschen"
+            />
+            <p v-if="restore.loescheFehler" class="fehlt">{{ restore.loescheFehler }}</p>
+          </div>
+        </div>
+      </Message>
+
+      <section class="restore-abschnitt">
+        <h3>1. Sicherung auswählen</h3>
+        <p class="gedaempft">
+          Sicherungen im Ordner
+          <span class="auswaehlbar">{{ sicherung.zielordner ?? '(noch nicht gewählt – siehe Einstellungen)' }}</span>
+        </p>
+        <DataTable
+          :value="restore.dateien"
+          :selection="auswahlDatei"
+          selection-mode="single"
+          :meta-key-selection="false"
+          data-key="pfad"
+          size="small"
+          scrollable
+          scroll-height="11rem"
+          @row-select="(e) => restore.quelleWaehlen(e.data)"
+        >
+          <template #empty>Im Sicherungsordner liegen keine .sql- oder .sql.gz-Dateien.</template>
+          <Column field="name" header="Datei" />
+          <Column header="Größe" body-class="zahl" header-class="zahl">
+            <template #body="{ data }">{{ formatBytes(data.bytes) }}</template>
+          </Column>
+          <Column header="Geändert">
+            <template #body="{ data }">{{ formatDatumZeit(data.geaendert) }}</template>
+          </Column>
+        </DataTable>
+        <div class="zeile">
+          <span v-if="quelleAusserhalb" class="ordner auswaehlbar" :title="restore.quelle?.pfad">
+            <i class="pi pi-file" aria-hidden="true" /> {{ restore.quelle?.pfad }}
+          </span>
+          <span v-else />
+          <Button label="Andere Datei …" icon="pi pi-folder-open" severity="secondary" outlined size="small" @click="restore.dateiDialog()" />
+        </div>
+        <Message v-if="restore.pruefStatus === 'laeuft'" severity="info" :closable="false">Sicherung wird geprüft …</Message>
+        <Message v-else-if="restore.pruefStatus === 'ok'" severity="success" :closable="false">
+          Die Sicherung ist vollständig und kann eingespielt werden.
+        </Message>
+        <Message v-else-if="restore.pruefStatus === 'fehler'" severity="error" :closable="false">{{ restore.pruefFehler }}</Message>
+      </section>
+
+      <section class="restore-abschnitt">
+        <h3>2. Ziel</h3>
+        <div class="ziel">
+          <div class="haken">
+            <RadioButton v-model="restore.art" input-id="art-neu" name="art" value="neu" />
+            <label for="art-neu"><strong>Neues Schema anlegen</strong> (empfohlen)</label>
+          </div>
+          <div v-if="restore.art === 'neu'" class="ziel-details">
+            <label for="neuer-name">Name des neuen Schemas</label>
+            <InputText id="neuer-name" v-model="restore.neuerName" spellcheck="false" :invalid="restore.neuerNameFehler !== null" fluid />
+            <small v-if="restore.neuerNameFehler" class="fehlt">{{ restore.neuerNameFehler }}</small>
+            <small v-else class="gedaempft">Die vorhandenen Schemas bleiben unverändert.</small>
+          </div>
+
+          <div class="haken">
+            <RadioButton v-model="restore.art" input-id="art-ersetzen" name="art" value="ersetzen" />
+            <label for="art-ersetzen"><strong>Vorhandenes Schema ersetzen</strong></label>
+          </div>
+          <div v-if="restore.art === 'ersetzen'" class="ziel-details">
+            <label for="ersetzen-schema">Zu ersetzendes Schema</label>
+            <Select
+              v-model="restore.ersetzenSchema"
+              input-id="ersetzen-schema"
+              :options="restore.vorhandeneSchemas"
+              placeholder="Schema wählen"
+              fluid
+            />
+            <template v-if="restore.ersetzenSchema">
+              <Message severity="warn" :closable="false">
+                Alle Daten in „{{ restore.ersetzenSchema }}“ werden gelöscht und durch die Sicherung ersetzt.
+                <template v-if="restore.zielInfo">
+                  Aktuell: {{ restore.zielInfo.tabellen }} Tabellen, {{ formatBytes(restore.zielInfo.bytes) }}, zuletzt
+                  geändert {{ formatDatumZeit(restore.zielInfo.geaendert) }}.
+                </template>
+                Der SVWS-Server sollte das Schema dabei nicht verwenden.
+              </Message>
+              <div class="haken">
+                <Checkbox v-model="restore.sicherheitssicherung" input-id="vorsicherung" binary />
+                <label for="vorsicherung">Vorher eine Sicherheitssicherung des aktuellen Stands anlegen (empfohlen)</label>
+              </div>
+              <label for="bestaetigung">Zur Bestätigung den Namen des Schemas eingeben: <strong>{{ restore.ersetzenSchema }}</strong></label>
+              <InputText
+                id="bestaetigung"
+                v-model="restore.bestaetigung"
+                spellcheck="false"
+                autocomplete="off"
+                :invalid="restore.bestaetigung !== '' && !restore.bestaetigungOk"
+                fluid
+              />
+            </template>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <template #footer>
+      <template v-if="restore.ergebnis">
+        <Button label="Schließen" icon="pi pi-check" @click="restore.schliessen()" />
+      </template>
+      <template v-else-if="restore.laeuft">
+        <Button label="Abbrechen" icon="pi pi-times" severity="danger" outlined @click="restore.abbrechen()" />
+      </template>
+      <template v-else>
+        <Button label="Schließen" severity="secondary" text @click="restore.schliessen()" />
+        <Button
+          :label="startText"
+          :icon="ersetzen ? 'pi pi-exclamation-triangle' : 'pi pi-upload'"
+          :severity="ersetzen ? 'danger' : undefined"
+          :disabled="!restore.startbar"
+          @click="restore.starten()"
+        />
+      </template>
+    </template>
+  </Dialog>
+</template>

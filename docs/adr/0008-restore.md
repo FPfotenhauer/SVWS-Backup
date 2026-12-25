@@ -2,7 +2,8 @@
 
 ## Status
 
-Proposed
+Accepted (Phase 1: SQL-Restore, umgesetzt und gegen MariaDB 11.4 geprüft). Der SQLite-Restore über die API bleibt
+Phase 2 und ist unten als Entwurf beschrieben.
 
 ## Kontext
 
@@ -103,7 +104,31 @@ vorhandenes Schema unberührt liegen – das Ergebnis wäre ein Mischstand.
   fehlende Rechte werden vor dem ersten Schreibzugriff gemeldet, soweit abfragbar (`SHOW GRANTS`).
 * Große Restores dauern lange; Fortschritt anhand der gelesenen Bytes der Quelldatei.
 
+## Umsetzung Phase 1 (SQL-Restore)
+
+* **Quelle:** Dateien (`.sql`, `.sql.gz`) aus dem Sicherungsordner ([ADR 0011](0011-einstellungen-und-sicherungsordner.md))
+  oder eine per Dateidialog gewählte Datei. Der Hauptprozess spielt nur Dateien ein, die er selbst angeboten hat
+  (`erlaubteQuellen`); der Renderer kann keinen beliebigen Pfad vorgeben.
+* **Vorprüfung:** Endung, lesbares gzip und Abschlusszeile `-- Dump completed`. Unvollständige Dateien werden vor
+  dem ersten Schreibzugriff abgelehnt.
+* **Ziel:** Standard ist ein **neues Schema** (Name wird vorgeschlagen und geprüft, ein vorhandener Name wird
+  abgelehnt). **Ersetzen** erfordert die Eingabe des Schemanamens (im Hauptprozess erzwungen) und legt standardmäßig
+  vorher eine **Sicherheitssicherung** an; ersetzt wird per `DROP DATABASE` + `CREATE DATABASE … utf8mb4`.
+  Systemschemas sind als Ziel gesperrt. Bei genau einem ausgewählten Schema wird es als Ersetzen-Ziel vorbelegt,
+  die Voreinstellung bleibt „neu“.
+* **Einspielen:** `mariadb --defaults-extra-file=… --default-character-set=utf8mb4 --max-allowed-packet=256M
+  --database=<Schema>`; die Datei kommt über stdin (bei `.gz` entpackt). Fortschritt nach gelesenen Bytes.
+* **Fehler:** Das Ergebnis meldet `schemaUnvollstaendig`, `neuAngelegt` und ggf. den Pfad der Sicherheitssicherung.
+  Ein in derselben Sitzung neu angelegtes, fehlgeschlagenes Schema kann mit einem Klick wieder gelöscht werden;
+  fremde Schemas lehnt der Hauptprozess ab.
+* **Sperren:** Dump und Restore laufen nie gleichzeitig; Abmelden und Ordnerwechsel sind währenddessen gesperrt.
+* **Geprüft** (Wegwerf-MariaDB 11.4 in Docker): Round-Trip mit identischem `CHECKSUM TABLE`, Triggern, Routinen,
+  Umlauten und Binärdaten; Fehler mitten im Import; abgeschnittene gzip-Datei; fehlende Rechte; Abbruch.
+
 ## Offene Punkte
+
+* Rechte für den Restore: `CREATE`, `DROP`, `ALTER`, `INSERT` usw. auf dem Zielschema; fehlende Rechte werden beim
+  Ausführen gemeldet (kein `SHOW GRANTS`-Vorab-Check).
 
 * Verhalten von `/api/schema/root/import/sqlite/{schema}` beim Ersetzen eines vorhandenen Schemas: Schema und
   Benutzer werden laut Beschreibung „ersetzt“; ob bestehende Schema-Benutzer erhalten bleiben und ob der Vorgang bei

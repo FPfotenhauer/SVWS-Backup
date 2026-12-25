@@ -7,6 +7,8 @@ export const useUmgebungStore = defineStore('umgebung', () => {
   const info = ref<AppInfo | null>(null);
   const werkzeuge = ref<Werkzeuge | null>(null);
   const geladen = ref(false);
+  /** Steuert den Einstellungsdialog (Zahnrad in der Kopfleiste). */
+  const einstellungenOffen = ref(false);
 
   const inElectron = computed(() => window.svwsBackup !== undefined);
   const dumpVerfuegbar = computed(() => werkzeuge.value?.dump != null);
@@ -20,5 +22,5 @@ export const useUmgebungStore = defineStore('umgebung', () => {
     geladen.value = true;
   }
 
-  return { info, werkzeuge, geladen, inElectron, dumpVerfuegbar, clientVerfuegbar, laden };
+  return { info, werkzeuge, geladen, einstellungenOffen, inElectron, dumpVerfuegbar, clientVerfuegbar, laden };
 });
