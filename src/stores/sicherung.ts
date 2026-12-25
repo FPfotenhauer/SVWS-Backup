@@ -26,7 +26,7 @@ export const useSicherungStore = defineStore('sicherung', () => {
   const voreinstellung = ref(false);
   const komprimieren = ref(true);
   /** SQLite-Sicherung als ZIP-Archiv (`/api/schema/export/{schema}/zip`) statt als reine SQLite-Datei. */
-  const zipArchiv = ref(false);
+  const zipArchiv = ref(true);
   const laufend = ref(false);
   /** Adresse des SVWS-Servers (SQLite-Sicherung), gewählt in den Einstellungen. */
   const serverUrl = ref<string | null>(null);
