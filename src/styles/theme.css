@@ -280,6 +280,10 @@ textarea,
   margin: 0;
 }
 
+.aktion .aktion-knopf {
+  justify-self: end;
+}
+
 .aktion--folgt {
   opacity: 0.75;
 }

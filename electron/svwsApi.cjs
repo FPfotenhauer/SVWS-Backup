@@ -28,9 +28,9 @@ const ANTWORT_MAX = 1024 * 1024;
 const SQLITE_KOPF = Buffer.from('SQLite format 3\0', 'latin1');
 const FEHLERTEXT_MAX = 2048;
 
-/** Pfad des SQLite-Exports eines Schemas. */
-function exportPfad(schema) {
-  return `/api/schema/export/${encodeURIComponent(schema)}/sqlite`;
+/** Pfad des Exports eines Schemas: SQLite-Datei oder ZIP mit der SQLite-Datei. */
+function exportPfad(schema, zip = false) {
+  return `/api/schema/export/${encodeURIComponent(schema)}/${zip ? 'zip' : 'sqlite'}`;
 }
 
 /**
@@ -110,22 +110,22 @@ function istSqliteKopf(kopf) {
   return Buffer.isBuffer(kopf) && kopf.length >= SQLITE_KOPF.length && kopf.subarray(0, SQLITE_KOPF.length).equals(SQLITE_KOPF);
 }
 
-/** `<schema>_<JJJJ-MM-TT>_<HHMMSS>.sqlite` in lokaler Zeit. */
-function sqliteDateiname(schema, zeitpunkt) {
+/** `<schema>_<JJJJ-MM-TT>_<HHMMSS>.sqlite` (bzw. `.zip`) in lokaler Zeit. */
+function sqliteDateiname(schema, zeitpunkt, zip = false) {
   const z = (n) => String(n).padStart(2, '0');
   const datum = `${zeitpunkt.getFullYear()}-${z(zeitpunkt.getMonth() + 1)}-${z(zeitpunkt.getDate())}`;
   const zeit = `${z(zeitpunkt.getHours())}${z(zeitpunkt.getMinutes())}${z(zeitpunkt.getSeconds())}`;
-  return `${schema}_${datum}_${zeit}.sqlite`;
+  return `${schema}_${datum}_${zeit}.${zip ? 'zip' : 'sqlite'}`;
 }
 
 /** Sendet die Anfrage und liefert die Antwort (Stream) oder wirft den Netzfehler. */
-function sendeAnfrage({ url, kennwortKopf, selbstsigniert, leerlaufMs, signal }) {
+function sendeAnfrage({ url, kennwortKopf, selbstsigniert, leerlaufMs, signal, accept = 'application/vnd.sqlite3' }) {
   return new Promise((aufloesen, ablehnen) => {
     const ziel = new URL(url);
     const modul = ziel.protocol === 'https:' ? https : http;
     const optionen = {
       method: 'GET',
-      headers: { Authorization: kennwortKopf, Accept: 'application/vnd.sqlite3', 'Accept-Encoding': 'identity' },
+      headers: { Authorization: kennwortKopf, Accept: accept, 'Accept-Encoding': 'identity' },
       signal,
     };
     if (ziel.protocol === 'https:' && selbstsigniert) optionen.rejectUnauthorized = false;
@@ -272,16 +272,17 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
   const fehler = (text, extra = {}) => ({ ok: false, fehler: text, ...extra });
 
   /** Lädt die SQLite-Sicherung eines Schemas herunter (Sperre und Prüfungen macht der Aufrufer). */
-  async function exportiere({ schema, zugang, adresse, ordner, onFortschritt, steuerung, istAbgebrochen }) {
+  async function exportiere({ schema, zugang, adresse, ordner, onFortschritt, steuerung, istAbgebrochen, zip = false }) {
     const beginn = Date.now();
     let teil = null;
     try {
-      const url = `${adresse.daten.url}${exportPfad(schema)}`;
+      const url = `${adresse.daten.url}${exportPfad(schema, zip)}`;
       const kopf = `Basic ${Buffer.from(`${zugang.benutzer}:${zugang.kennwort}`, 'utf8').toString('base64')}`;
       let antwort;
       try {
         antwort = await sendeAnfrage({
           url,
+          accept: zip ? 'application/zip' : 'application/vnd.sqlite3',
           kennwortKopf: kopf,
           selbstsigniert: server().selbstsigniert,
           leerlaufMs,
@@ -297,7 +298,7 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
         return fehler(uebersetzeHttpFehler(antwort.statusCode, text, zugang.kennwort));
       }
 
-      const name = await freierName(ordner, sqliteDateiname(schema, jetzt()));
+      const name = await freierName(ordner, sqliteDateiname(schema, jetzt(), zip));
       const ziel = path.join(ordner, name);
       teil = `${ziel}.part`;
 
@@ -338,9 +339,10 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
         await fsp.rm(teil, { force: true });
         return fehler('Die Übertragung war unvollständig; die Datei wurde verworfen.');
       }
-      if (!istSqliteKopf(anfang)) {
+      const kopfOk = zip ? anfang.subarray(0, ZIP_KOPF.length).equals(ZIP_KOPF) : istSqliteKopf(anfang);
+      if (!kopfOk) {
         await fsp.rm(teil, { force: true });
-        return fehler('Die Antwort des Servers ist keine SQLite-Datenbank und wurde verworfen.');
+        return fehler(`Die Antwort des Servers ist ${zip ? 'kein ZIP-Archiv' : 'keine SQLite-Datenbank'} und wurde verworfen.`);
       }
       try {
         await legeAb(teil, ziel);
@@ -358,7 +360,7 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
     }
   }
 
-  async function starten({ schema, onFortschritt = () => undefined }) {
+  async function starten({ schema, zip = false, onFortschritt = () => undefined }) {
     if (laufend !== null) return fehler('Es läuft bereits ein Vorgang.');
     const zugang = sitzung();
     if (zugang === null) return fehler('Nicht angemeldet.');
@@ -383,7 +385,7 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
     };
 
     try {
-      return await exportiere({ schema, zugang, adresse, ordner, onFortschritt, steuerung, istAbgebrochen: () => abgebrochen });
+      return await exportiere({ schema, zugang, adresse, ordner, onFortschritt, steuerung, istAbgebrochen: () => abgebrochen, zip: zip === true });
     } finally {
       laufend = null;
     }

@@ -93,6 +93,7 @@ const gelungen = computed(() => sicherung.ergebnisse.filter((e) => e.ok).length)
 
       <Button
         :label="sichernText"
+        class="aktion-knopf"
         icon="pi pi-download"
         :disabled="sichernGesperrt"
         v-tooltip.left="sichernHinweis"
@@ -121,8 +122,13 @@ const gelungen = computed(() => sicherung.ergebnisse.filter((e) => e.ok).length)
           @click="umgebung.einstellungenOffen = true"
         />
       </div>
+      <div class="haken">
+        <Checkbox v-model="sicherung.zipArchiv" input-id="zip" binary :disabled="beschaeftigt" />
+        <label for="zip">Als ZIP-Archiv speichern</label>
+      </div>
       <Button
         :label="sqliteText"
+        class="aktion-knopf"
         icon="pi pi-database"
         :disabled="sqliteGesperrt"
         v-tooltip.left="sqliteHinweis"
@@ -135,6 +141,7 @@ const gelungen = computed(() => sicherung.ergebnisse.filter((e) => e.ok).length)
       <p class="gedaempft">Eine SQL- oder SQLite-Sicherung in ein neues oder ein vorhandenes Schema einspielen.</p>
       <Button
         label="Wiederherstellen …"
+        class="aktion-knopf"
         icon="pi pi-upload"
         severity="secondary"
         outlined

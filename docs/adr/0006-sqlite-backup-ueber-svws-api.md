@@ -32,8 +32,10 @@ Berechtigung für Datensicherung. Das Format ist das, das der AdminClient import
   der Desktop-App nicht ausgewertet; die Adresse wird manuell eingegeben.
 * HTTP-Fehler werden verständlich übersetzt: 401 (Zugang), 403 (fehlende Berechtigung), 404 (Schema unbekannt),
   5xx (Serverfehler), Netzfehler/TLS.
-* Der Export gibt es auch als ZIP (`GET /api/schema/export/{schema}/zip`, `application/zip`). Phase 2 nutzt die
-  **SQLite-Datei**; der Restore akzeptiert beide Formen ([ADR 0008](0008-restore.md)).
+* Der Export gibt es auch als ZIP (`GET /api/schema/export/{schema}/zip`, `application/zip`). Die Sicherung
+  bietet beide Formen an: standardmäßig die **SQLite-Datei** (`.sqlite`), auf Wunsch (Haken „Als ZIP-Archiv speichern“)
+  das **ZIP** (`<schema>_<Datum>_<Zeit>.zip`, Accept `application/zip`, Prüfung auf die ZIP-Kennung). Der Restore
+  akzeptiert beide Formen ([ADR 0008](0008-restore.md)).
 * Die **Schemaliste** in Phase 2 kommt von `GET /api/schema/liste/svws` (SVWS-Schemas mit Versionsinformationen,
   erfordert root-Rechte, 403 sonst). Damit ist die Erkennung eines SVWS-Schemas für Phase 2 gelöst; für Phase 1
   bleibt sie offen ([ADR 0004](0004-anmeldung-und-zugangsdaten.md)).

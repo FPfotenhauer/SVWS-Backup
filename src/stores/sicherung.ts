@@ -34,6 +34,8 @@ export const useSicherungStore = defineStore('sicherung', () => {
   /** `true`, wenn der Ordner die Voreinstellung der Entwicklungsumgebung (`.env`) ist. */
   const voreinstellung = ref(false);
   const komprimieren = ref(true);
+  /** SQLite-Sicherung als ZIP-Archiv (`/api/schema/export/{schema}/zip`) statt als reine SQLite-Datei. */
+  const zipArchiv = ref(false);
   const laufend = ref(false);
   /** Adresse des SVWS-Servers (SQLite-Sicherung), gewählt in den Einstellungen. */
   const serverUrl = ref<string | null>(null);
@@ -121,7 +123,7 @@ export const useSicherungStore = defineStore('sicherung', () => {
         schema.value = name;
         fortschritt.value = null;
         const antwort: Ergebnis<DumpErgebnis | SqliteErgebnis> =
-          art === 'SQLite' ? await b.sqliteStarten({ schema: name }) : await b.dumpStarten({ schema: name, komprimieren: komprimieren.value });
+          art === 'SQLite' ? await b.sqliteStarten({ schema: name, zip: zipArchiv.value }) : await b.dumpStarten({ schema: name, komprimieren: komprimieren.value });
         if (antwort.ok) {
           ergebnisse.value.push({ schema: name, ok: true, daten: antwort.daten });
           protokolliere({ schema: name, datei: antwort.daten.datei, bytes: antwort.daten.bytes, ergebnis: 'erfolgreich', ok: true });
@@ -165,6 +167,7 @@ export const useSicherungStore = defineStore('sicherung', () => {
     datenbankTlsSetzen,
     format,
     komprimieren,
+    zipArchiv,
     laufend,
     schema,
     position,

@@ -148,6 +148,7 @@ const IPC_HANDLERS = {
     if (restore.istBeschaeftigt() || dump.istBeschaeftigt()) return FEHLER_BELEGT;
     return sqlite.starten({
       schema: eingabe?.schema,
+      zip: eingabe?.zip === true,
       onFortschritt: (fortschritt) => {
         if (!event.sender.isDestroyed()) event.sender.send('sqlite:fortschritt', fortschritt);
       },

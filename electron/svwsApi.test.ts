@@ -255,3 +255,53 @@ describe('SQLite-Sicherung', () => {
     await erster;
   });
 });
+
+describe('ZIP-Export', () => {
+  let ordner: string;
+  let server: http.Server;
+  let basis: string;
+  let anfragen: http.IncomingMessage[];
+  let antwort: Buffer;
+  beforeEach(async () => {
+    ordner = fs.mkdtempSync(path.join(os.tmpdir(), 'svws-backup-test-zip-'));
+    anfragen = [];
+    antwort = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), crypto.randomBytes(20_000)]);
+    server = http.createServer((req, res) => {
+      anfragen.push(req);
+      res.writeHead(200, { 'Content-Length': antwort.length });
+      res.end(antwort);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    basis = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    fs.rmSync(ordner, { recursive: true, force: true });
+  });
+  const dienst = () =>
+    erzeugeSqlitedienst({
+      sitzung: () => ({ benutzer: 'u', kennwort: 'k' }),
+      zielordner: () => ordner,
+      server: () => ({ url: basis, selbstsigniert: false }),
+      jetzt: () => new Date(2026, 11, 25, 10, 0, 0),
+    });
+
+  it('ruft den ZIP-Endpunkt auf und legt eine .zip-Datei ab', async () => {
+    expect(exportPfad('svws_a', true)).toBe('/api/schema/export/svws_a/zip');
+    expect(sqliteDateiname('svws_a', new Date(2026, 11, 25, 9, 5, 7), true)).toBe('svws_a_2026-12-25_090507.zip');
+    const e = await dienst().starten({ schema: 'svws_a', zip: true });
+    expect(e.ok).toBe(true);
+    expect(anfragen[0].url).toBe('/api/schema/export/svws_a/zip');
+    expect(anfragen[0].headers.accept).toBe('application/zip');
+    expect(path.basename(e.daten.datei)).toBe('svws_a_2026-12-25_100000.zip');
+    expect(fs.readFileSync(e.daten.datei).equals(antwort)).toBe(true);
+  });
+
+  it('verwirft eine Antwort, die kein ZIP ist', async () => {
+    antwort = Buffer.concat([Buffer.from('SQLite format 3\0', 'latin1'), Buffer.alloc(100)]);
+    const e = await dienst().starten({ schema: 'svws_a', zip: true });
+    expect(e.fehler).toMatch(/kein ZIP/);
+    expect(fs.readdirSync(ordner)).toEqual([]);
+  });
+});

@@ -154,7 +154,7 @@ export interface SvwsBackupBridge {
   beiDumpFortschritt(rueckruf: (fortschritt: DumpFortschritt) => void): () => void;
   datenbankSetzen(eingabe: DatenbankTls): Promise<Ergebnis<Einstellungen>>;
   serverSetzen(eingabe: { url: string; selbstsigniert: boolean }): Promise<Ergebnis<Einstellungen>>;
-  sqliteStarten(eingabe: { schema: string }): Promise<Ergebnis<SqliteErgebnis>>;
+  sqliteStarten(eingabe: { schema: string; zip: boolean }): Promise<Ergebnis<SqliteErgebnis>>;
   sqliteAbbrechen(): Promise<void>;
   beiSqliteFortschritt(rueckruf: (fortschritt: DumpFortschritt) => void): () => void;
   restoreDateien(): Promise<SicherungsDatei[]>;
