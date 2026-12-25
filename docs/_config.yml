@@ -1,0 +1,18 @@
+title: SVWS Backup – Benutzerhandbuch
+description: Sicherung und Wiederherstellung von SVWS-Schemas
+lang: de
+theme: minima
+markdown: kramdown
+header_pages:
+  - installation.md
+  - anmelden.md
+  - sichern.md
+  - wiederherstellen.md
+  - verwalten.md
+  - einstellungen.md
+  - hilfe.md
+plugins:
+  - jekyll-relative-links
+relative_links:
+  enabled: true
+  collections: false

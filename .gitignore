@@ -1,0 +1,42 @@
+# Abhängigkeiten
+node_modules/
+
+# Build-Ausgabe
+dist/
+dist-ssr/
+release/
+
+# Umgebungsvariablen (enthalten ggf. Zugangsdaten)
+.env
+.env.local
+.env.*.local
+
+# Sicherungen und Testdaten (enthalten personenbezogene Daten)
+*.sql
+*.sql.gz
+*.sqlite
+*.part
+backups/
+data/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Betriebssystem
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.sw?
+
+# TypeScript-Cache
+*.tsbuildinfo
+
+# Coverage
+coverage/
