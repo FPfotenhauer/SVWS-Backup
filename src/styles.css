@@ -1,0 +1,60 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --akzent: #2d5fa6;
+  --ok: #1b7f3b;
+  --fehler: #b3261e;
+}
+
+body {
+  margin: 0;
+}
+
+.seite {
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem;
+}
+
+.untertitel {
+  margin-top: -0.5rem;
+  opacity: 0.7;
+}
+
+.karte {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.5rem;
+  padding: 1rem 1.25rem;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1.25rem;
+}
+
+dt {
+  font-weight: 600;
+}
+
+dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.ok {
+  color: var(--ok);
+}
+
+.fehlt {
+  color: var(--fehler);
+}
+
+.hinweis {
+  opacity: 0.8;
+}
+
+.hinweis--fehler {
+  color: var(--fehler);
+  opacity: 1;
+}
