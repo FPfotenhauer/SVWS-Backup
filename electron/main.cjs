@@ -7,7 +7,7 @@ const mariadb = require('mariadb');
 const { sucheWerkzeuge } = require('./werkzeuge.cjs');
 const { erzeugeVerbindungsdienst } = require('./verbindung.cjs');
 const { erzeugeDumpdienst } = require('./dump.cjs');
-const { erzeugeSqlitedienst, pruefeServerUrl } = require('./svwsApi.cjs');
+const { erzeugeSqlitedienst, pruefeServerUrl, istSqliteSicherung, pruefeSqliteDatei, schemaAusSqliteDateiname } = require('./svwsApi.cjs');
 const { erzeugeEinstellungen } = require('./einstellungen.cjs');
 const { erzeugeRestoredienst, listeSicherungsdateien, pruefeDatei, schemaAusDateiname } = require('./restore.cjs');
 const { leseEnvDatei } = require('./umgebung.cjs');
@@ -31,6 +31,7 @@ const sqlite = erzeugeSqlitedienst({
   sitzung: () => verbindung.aktuelleSitzung(),
   zielordner: () => einstellungen?.zielordner() ?? null,
   server: serverEinstellung,
+  verbindung,
 });
 const restore = erzeugeRestoredienst({
   sitzung: () => verbindung.aktuelleSitzung(),
@@ -48,12 +49,17 @@ const erlaubteQuellen = new Set();
 const FEHLER_QUELLE = { ok: false, fehler: 'Die Datei wurde nicht über die Auswahl angeboten.' };
 const FEHLER_BELEGT = { ok: false, fehler: 'Es läuft bereits ein Vorgang.' };
 
+/** Format (`sql` oder `sqlite`) und vermuteter Schemaname einer Sicherungsdatei. */
+function formatUndSchema(name) {
+  return istSqliteSicherung(name) ? { format: 'sqlite', schema: schemaAusSqliteDateiname(name) } : { format: 'sql', schema: schemaAusDateiname(name) };
+}
+
 /** Beschreibung einer Sicherungsdatei für die Oberfläche; merkt sich den Pfad als erlaubte Quelle. */
 async function dateiBeschreibung(pfad) {
   const stat = await fs.promises.stat(pfad);
   erlaubteQuellen.add(pfad);
   const name = path.basename(pfad);
-  return { name, pfad, bytes: stat.size, geaendert: stat.mtimeMs, schema: schemaAusDateiname(name) };
+  return { name, pfad, bytes: stat.size, geaendert: stat.mtimeMs, ...formatUndSchema(name) };
 }
 
 /** Einstellungen für die Oberfläche (ohne Zugangsdaten). */
@@ -151,7 +157,7 @@ const IPC_HANDLERS = {
   'restore:dateien': async () => {
     const liste = await listeSicherungsdateien(einstellungen?.zielordner() ?? null);
     for (const datei of liste) erlaubteQuellen.add(datei.pfad);
-    return liste.map((d) => ({ ...d, schema: schemaAusDateiname(d.name) }));
+    return liste.map((d) => ({ ...d, ...formatUndSchema(d.name) }));
   },
   'restore:dateiWaehlen': async (event) => {
     const fenster = BrowserWindow.fromWebContents(event.sender);
@@ -159,15 +165,41 @@ const IPC_HANDLERS = {
       title: 'Sicherung auswählen',
       defaultPath: einstellungen?.zielordner() ?? undefined,
       properties: ['openFile'],
-      filters: [{ name: 'SQL-Sicherungen', extensions: ['sql', 'gz'] }],
+      filters: [
+        { name: 'Sicherungen (SQL, SQLite)', extensions: ['sql', 'gz', 'sqlite', 'sqlite3', 'db', 'zip'] },
+        { name: 'Alle Dateien', extensions: ['*'] },
+      ],
     });
     if (auswahl.canceled || auswahl.filePaths.length === 0) return null;
     return dateiBeschreibung(auswahl.filePaths[0]);
   },
-  'restore:pruefen': (_event, pfad) => (erlaubteQuellen.has(pfad) ? pruefeDatei(pfad) : FEHLER_QUELLE),
+  'restore:pruefen': async (_event, pfad) => {
+    if (!erlaubteQuellen.has(pfad)) return FEHLER_QUELLE;
+    if (!istSqliteSicherung(pfad)) return pruefeDatei(pfad);
+    const r = await pruefeSqliteDatei(pfad);
+    return r.ok ? { ok: true, daten: { pfad, bytes: r.daten.bytes, komprimiert: false } } : r;
+  },
   'restore:zielInfo': (_event, schema) => verbindung.schemaInfo(schema),
   'restore:starten': (event, eingabe) => {
     if (!erlaubteQuellen.has(eingabe?.quelle)) return FEHLER_QUELLE;
+    const onFortschritt = (fortschritt) => {
+      if (!event.sender.isDestroyed()) event.sender.send('restore:fortschritt', fortschritt);
+    };
+    if (istSqliteSicherung(eingabe.quelle)) {
+      // SQLite-Restore über die API des SVWS-Servers (ADR 0008): braucht den `mariadb`-Client nicht.
+      if (dump.istBeschaeftigt() || restore.istBeschaeftigt()) return FEHLER_BELEGT;
+      return sqlite.importieren({
+        quelle: eingabe.quelle,
+        art: eingabe.art,
+        schema: eingabe.schema,
+        bestaetigung: eingabe.bestaetigung,
+        sicherheitssicherung: eingabe.sicherheitssicherung !== false,
+        schemaBenutzer: eingabe.schemaBenutzer,
+        schemaKennwort: eingabe.schemaKennwort,
+        onFortschritt,
+      });
+    }
+    if (sqlite.istBeschaeftigt()) return FEHLER_BELEGT;
     return restore.starten({
       quelle: eingabe.quelle,
       art: eingabe.art,
@@ -179,8 +211,14 @@ const IPC_HANDLERS = {
       },
     });
   },
-  'restore:abbrechen': () => restore.abbrechen(),
-  'restore:neuesSchemaLoeschen': (_event, schema) => restore.loescheAngelegtesSchema(schema),
+  'restore:abbrechen': () => {
+    restore.abbrechen();
+    sqlite.abbrechen();
+  },
+  'restore:neuesSchemaLoeschen': async (_event, schema) => {
+    const r = await restore.loescheAngelegtesSchema(schema);
+    return r.ok ? r : sqlite.loescheAngelegtesSchema(schema);
+  },
 };
 
 function registerIpc() {

@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (Export umgesetzt; der Restore über die API folgt in einem eigenen Schritt, siehe [ADR 0008](0008-restore.md))
+Accepted (Export und Restore umgesetzt; zum Restore siehe [ADR 0008](0008-restore.md))
 
 ## Kontext
 
@@ -80,6 +80,7 @@ Berechtigung für Datensicherung. Das Format ist das, das der AdminClient import
 * **Zeitlimit:** 15 Minuten ohne Daten vom Server (das Erzeugen großer Schemas dauert); abbrechbar.
 * Mehrere Schemas laufen nacheinander mit demselben Ablauf und Verlauf wie der SQL-Dump
   ([ADR 0010](0010-arbeitsbereich-auswahl-und-aktionen.md)). Dump, SQLite-Sicherung und Restore laufen nie gleichzeitig.
+* Der Restore (`importieren`) nutzt dieselbe Adapterschicht, denselben Zugang und dieselbe Zertifikatsfreigabe.
 * Geprüft mit Tests gegen einen lokalen HTTP-Server (Statuscodes, Auth-Kopf, Abbruch, Timeout, Abbruch der
   Übertragung, Nicht-SQLite-Antwort) und einem selbst signierten HTTPS-Server (ohne Freigabe abgelehnt, mit Freigabe
   geladen). Ein Lauf gegen einen echten SVWS-Server steht noch aus.

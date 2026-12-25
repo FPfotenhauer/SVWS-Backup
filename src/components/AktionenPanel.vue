@@ -28,8 +28,8 @@ const beschaeftigt = computed(() => sicherung.laufend || restore.laeuft);
 const sichernGesperrt = computed(
   () => anzahl.value === 0 || beschaeftigt.value || !umgebung.dumpVerfuegbar || sicherung.zielordner === null,
 );
-const wiederherstellenGesperrt = computed(() => beschaeftigt.value || !umgebung.clientVerfuegbar);
-const wiederherstellenHinweis = computed(() => (!umgebung.clientVerfuegbar ? 'mariadb wurde nicht gefunden.' : ''));
+const wiederherstellenGesperrt = computed(() => beschaeftigt.value);
+const wiederherstellenHinweis = computed(() => '');
 
 function wiederherstellen(): void {
   void restore.oeffnen(
@@ -132,7 +132,7 @@ const gelungen = computed(() => sicherung.ergebnisse.filter((e) => e.ok).length)
 
     <section class="aktion">
       <h3>Wiederherstellen</h3>
-      <p class="gedaempft">Eine SQL-Sicherung in ein neues oder ein vorhandenes Schema einspielen.</p>
+      <p class="gedaempft">Eine SQL- oder SQLite-Sicherung in ein neues oder ein vorhandenes Schema einspielen.</p>
       <Button
         label="Wiederherstellen …"
         icon="pi pi-upload"

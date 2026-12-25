@@ -67,6 +67,8 @@ export interface SicherungsDatei {
   geaendert: number;
   /** Aus dem Dateinamen abgeleiteter Schemaname, sonst `null`. */
   schema: string | null;
+  /** `sql`: SQL-Dump (mariadb-Client); `sqlite`: SQLite-Datenbank oder ZIP (über die API des SVWS-Servers). */
+  format: 'sql' | 'sqlite';
 }
 
 export interface DateiPruefung {
@@ -83,7 +85,8 @@ export interface ZielInfo {
   geaendert: string | null;
 }
 
-export type RestorePhase = 'pruefen' | 'sicherheitssicherung' | 'vorbereiten' | 'einspielen';
+/** `serverImport`: Die Datei ist beim SVWS-Server, der das Schema anlegt und die Daten übernimmt. */
+export type RestorePhase = 'pruefen' | 'sicherheitssicherung' | 'vorbereiten' | 'einspielen' | 'serverImport';
 
 export interface RestoreFortschritt {
   phase: RestorePhase;
@@ -164,6 +167,9 @@ export interface SvwsBackupBridge {
     schema: string;
     bestaetigung?: string;
     sicherheitssicherung: boolean;
+    /** Nur SQLite: Administrator-Benutzer, den der SVWS-Server für das Schema anlegt (Kennwort nur im Hauptprozess). */
+    schemaBenutzer?: string;
+    schemaKennwort?: string;
   }): Promise<Ergebnis<RestoreErgebnis, RestoreFehlerDetails>>;
   restoreAbbrechen(): Promise<void>;
   restoreNeuesSchemaLoeschen(schema: string): Promise<Ergebnis<{ schema: string }>>;

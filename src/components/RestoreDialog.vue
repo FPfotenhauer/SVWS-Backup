@@ -7,6 +7,7 @@ import DataTable from 'primevue/datatable';
 import Dialog from 'primevue/dialog';
 import InputText from 'primevue/inputtext';
 import Message from 'primevue/message';
+import Password from 'primevue/password';
 import ProgressBar from 'primevue/progressbar';
 import RadioButton from 'primevue/radiobutton';
 import Select from 'primevue/select';
@@ -32,11 +33,17 @@ const PHASEN: Record<RestorePhase, string> = {
   sicherheitssicherung: 'Sicherheitssicherung des Zielschemas wird angelegt …',
   vorbereiten: 'Zielschema wird vorbereitet …',
   einspielen: 'Daten werden eingespielt …',
+  serverImport: 'Der SVWS-Server legt das Schema an und übernimmt die Daten …',
 };
-const phasenText = computed(() => (restore.fortschritt ? PHASEN[restore.fortschritt.phase] : PHASEN.pruefen));
+const phasenText = computed(() => {
+  const f = restore.fortschritt;
+  if (!f) return PHASEN.pruefen;
+  if (f.phase === 'einspielen' && restore.istSqlite) return 'Die Datei wird zum SVWS-Server hochgeladen …';
+  return PHASEN[f.phase];
+});
 const prozent = computed(() => {
   const f = restore.fortschritt;
-  if (!f || f.phase !== 'einspielen' || !f.bytesGesamt) return null;
+  if (!f || (f.phase !== 'einspielen' && f.phase !== 'sicherheitssicherung') || !f.bytesGesamt) return null;
   return Math.min(100, Math.round(((f.bytesGelesen ?? 0) / f.bytesGesamt) * 100));
 });
 
@@ -151,8 +158,11 @@ async function neuesSchemaLoeschen(): Promise<void> {
           scroll-height="11rem"
           @row-select="(e) => restore.quelleWaehlen(e.data)"
         >
-          <template #empty>Im Sicherungsordner liegen keine .sql- oder .sql.gz-Dateien.</template>
+          <template #empty>Im Sicherungsordner liegen keine Sicherungen (.sql, .sql.gz, .sqlite, .zip).</template>
           <Column field="name" header="Datei" />
+          <Column header="Format">
+            <template #body="{ data }">{{ data.format === 'sqlite' ? 'SQLite' : 'SQL' }}</template>
+          </Column>
           <Column header="Größe" body-class="zahl" header-class="zahl">
             <template #body="{ data }">{{ formatBytes(data.bytes) }}</template>
           </Column>
@@ -172,6 +182,11 @@ async function neuesSchemaLoeschen(): Promise<void> {
           Die Sicherung ist vollständig und kann eingespielt werden.
         </Message>
         <Message v-else-if="restore.pruefStatus === 'fehler'" severity="error" :closable="false">{{ restore.pruefFehler }}</Message>
+        <Message v-if="restore.voraussetzung" severity="warn" :closable="false">{{ restore.voraussetzung }}</Message>
+        <Message v-else-if="restore.istSqlite && restore.pruefStatus === 'ok'" severity="info" :closable="false">
+          Diese SQLite-Sicherung wird über die API des SVWS-Servers eingespielt ({{ sicherung.serverUrl }}). Der Server legt das
+          Schema und seinen Administrator-Benutzer neu an. Dafür sind MariaDB-Administratorrechte nötig (root).
+        </Message>
       </section>
 
       <section class="restore-abschnitt">
@@ -225,6 +240,28 @@ async function neuesSchemaLoeschen(): Promise<void> {
               />
             </template>
           </div>
+        </div>
+      </section>
+
+      <section v-if="restore.istSqlite" class="restore-abschnitt">
+        <h3>3. Administrator des Schemas</h3>
+        <p class="gedaempft">
+          Diesen Datenbankbenutzer legt der SVWS-Server für das Schema an (Administrator des Schemas, nicht „root“). Das
+          Kennwort wird nur an den Server gesendet und nicht gespeichert. Beim Ersetzen ist das üblicherweise der bisherige
+          Administrator des Schemas.
+        </p>
+        <div class="ziel-details" style="margin-left: 0">
+          <label for="schema-benutzer">Benutzername</label>
+          <InputText id="schema-benutzer" v-model="restore.schemaBenutzer" spellcheck="false" autocomplete="off" placeholder="z. B. SVWSAdmin" fluid />
+          <label for="schema-kennwort">Kennwort</label>
+          <Password
+            v-model="restore.schemaKennwort"
+            input-id="schema-kennwort"
+            :feedback="false"
+            toggle-mask
+            autocomplete="new-password"
+            fluid
+          />
         </div>
       </section>
     </div>

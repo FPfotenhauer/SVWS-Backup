@@ -86,7 +86,7 @@ async function listeSicherungsdateien(ordner) {
   }
   const dateien = [];
   for (const eintrag of eintraege) {
-    if (!eintrag.isFile() || !istSicherungsdatei(eintrag.name)) continue;
+    if (!eintrag.isFile() || !(istSicherungsdatei(eintrag.name) || /\.(sqlite3?|db|zip)$/i.test(eintrag.name))) continue;
     const pfad = path.join(ordner, eintrag.name);
     try {
       const stat = await fsp.stat(pfad);

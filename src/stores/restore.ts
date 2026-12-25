@@ -9,6 +9,8 @@ import type {
   SvwsBackupBridge,
   ZielInfo,
 } from '@/types/bridge';
+import { useSicherungStore } from '@/stores/sicherung';
+import { useUmgebungStore } from '@/stores/umgebung';
 import { pruefeNeuenSchemanamen, schlageSchemanamenVor } from '@/utils/schema';
 
 export type Art = 'neu' | 'ersetzen';
@@ -22,6 +24,8 @@ export interface RestoreFehler extends RestoreFehlerDetails {
 
 /** Wiederherstellen eines SQL-Dumps (ADR 0008): Quelle, Ziel, Bestätigungen, Ablauf. */
 export const useRestoreStore = defineStore('restore', () => {
+  const sicherung = useSicherungStore();
+  const umgebung = useUmgebungStore();
   const offen = ref(false);
   const dateien = ref<SicherungsDatei[]>([]);
   const dateienGeladen = ref(false);
@@ -35,6 +39,9 @@ export const useRestoreStore = defineStore('restore', () => {
   const bestaetigung = ref('');
   const sicherheitssicherung = ref(true);
   const zielInfo = ref<ZielInfo | null>(null);
+  /** SQLite-Restore: Administrator, den der SVWS-Server für das Schema anlegt (das Kennwort wird nie gespeichert). */
+  const schemaBenutzer = ref('');
+  const schemaKennwort = ref('');
 
   const laeuft = ref(false);
   const fortschritt = ref<RestoreFortschritt | null>(null);
@@ -56,12 +63,29 @@ export const useRestoreStore = defineStore('restore', () => {
   const bestaetigungOk = computed(() => art.value !== 'ersetzen' || (ersetzenSchema.value !== null && bestaetigung.value === ersetzenSchema.value));
   const zielName = computed(() => (art.value === 'neu' ? neuerName.value : (ersetzenSchema.value ?? '')));
 
+  const istSqlite = computed(() => quelle.value?.format === 'sqlite');
+  /** Was dem Start im Weg steht (Hinweis für die Oberfläche), sonst `null`. */
+  const voraussetzung = computed<string | null>(() => {
+    if (quelle.value === null) return null;
+    if (istSqlite.value) {
+      if (!sicherung.serverUrl) return 'Für den SQLite-Restore fehlt die Adresse des SVWS-Servers (Einstellungen).';
+      if (art.value === 'ersetzen' && sicherheitssicherung.value && sicherung.zielordner === null) {
+        return 'Für die Sicherheitssicherung fehlt der Sicherungsordner (Einstellungen).';
+      }
+      return null;
+    }
+    return umgebung.clientVerfuegbar ? null : 'Für SQL-Sicherungen wird der Client „mariadb“ gebraucht; er wurde nicht gefunden.';
+  });
+  const zugangOk = computed(() => !istSqlite.value || (schemaBenutzer.value.trim() !== '' && schemaKennwort.value !== ''));
+
   const startbar = computed(
     () =>
       !laeuft.value &&
       ergebnis.value === null &&
       quelle.value !== null &&
       pruefStatus.value === 'ok' &&
+      voraussetzung.value === null &&
+      zugangOk.value &&
       (art.value === 'neu' ? neuerNameFehler.value === null : ersetzenSchema.value !== null && bestaetigungOk.value),
   );
 
@@ -83,6 +107,7 @@ export const useRestoreStore = defineStore('restore', () => {
     pruefFehler.value = null;
     bestaetigung.value = '';
     sicherheitssicherung.value = true;
+    schemaKennwort.value = '';
     zielInfo.value = null;
     fortschritt.value = null;
     ergebnis.value = null;
@@ -96,6 +121,7 @@ export const useRestoreStore = defineStore('restore', () => {
 
   function schliessen(): void {
     if (laeuft.value) return;
+    schemaKennwort.value = '';
     offen.value = false;
   }
 
@@ -148,6 +174,7 @@ export const useRestoreStore = defineStore('restore', () => {
         schema: zielName.value,
         bestaetigung: art.value === 'ersetzen' ? bestaetigung.value : undefined,
         sicherheitssicherung: sicherheitssicherung.value,
+        ...(istSqlite.value ? { schemaBenutzer: schemaBenutzer.value.trim(), schemaKennwort: schemaKennwort.value } : {}),
       });
       if (antwort.ok) {
         ergebnis.value = antwort.daten;
@@ -159,6 +186,7 @@ export const useRestoreStore = defineStore('restore', () => {
       return false;
     } finally {
       abmelden();
+      schemaKennwort.value = ''; // Das Kennwort bleibt nicht in der Oberfläche.
       laeuft.value = false;
     }
   }
@@ -194,6 +222,10 @@ export const useRestoreStore = defineStore('restore', () => {
     bestaetigung,
     sicherheitssicherung,
     zielInfo,
+    schemaBenutzer,
+    schemaKennwort,
+    istSqlite,
+    voraussetzung,
     laeuft,
     fortschritt,
     ergebnis,

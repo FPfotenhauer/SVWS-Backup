@@ -2,8 +2,8 @@
 
 ## Status
 
-Accepted (Phase 1: SQL-Restore, umgesetzt und gegen MariaDB 11.4 geprüft). Der SQLite-Restore über die API bleibt
-Phase 2 und ist unten als Entwurf beschrieben.
+Accepted. Phase 1 (SQL-Restore) ist umgesetzt und gegen MariaDB 11.4 geprüft. Der SQLite-Restore über die API
+(Phase 2) ist umgesetzt und gegen einen Testserver (Mock) geprüft; ein Lauf gegen einen echten SVWS-Server steht aus.
 
 ## Kontext
 
@@ -125,14 +125,41 @@ vorhandenes Schema unberührt liegen – das Ergebnis wäre ein Mischstand.
 * **Geprüft** (Wegwerf-MariaDB 11.4 in Docker): Round-Trip mit identischem `CHECKSUM TABLE`, Triggern, Routinen,
   Umlauten und Binärdaten; Fehler mitten im Import; abgeschnittene gzip-Datei; fehlende Rechte; Abbruch.
 
+## Umsetzung Phase 2 (SQLite-Restore über die API)
+
+* **Endpunkt:** `POST /api/schema/root/import/sqlite/{schema}` (multipart: `database`, `schemaUsername`,
+  `schemaUserPassword`), Basic Auth mit dem MariaDB-Benutzer der Sitzung (root-Rechte). Der Server **legt Schema und
+  Administrator-Benutzer neu an** (`recreateDB`) und **ersetzt dabei ein vorhandenes Schema ohne Rückfrage**; er sperrt
+  das Schema währenddessen. Antwort: `{success, log[]}`; 200 bei Erfolg, 500 mit Log bei Fehlern, 400 bei reserviertem
+  Namen, 403 ohne Berechtigung.
+* **Quelle:** `.sqlite`, `.sqlite3`, `.db` (Kennung „SQLite format 3“) oder `.zip` (genau eine SQLite-Datei, vom Server
+  ausgepackt). Die Dateien erscheinen in derselben Liste wie die SQL-Sicherungen (Spalte „Format“); das Format
+  bestimmt den Weg. Der `mariadb`-Client wird dafür nicht gebraucht, dafür die Serveradresse (Einstellungen).
+* **Ziel:** wie in Phase 1 standardmäßig ein neues Schema. Da der Server ein vorhandenes Schema stillschweigend ersetzt,
+  prüft die App den Namen **vor** dem Aufruf über die MariaDB-Sitzung: „neu“ verlangt ein nicht vorhandenes Schema,
+  „ersetzen“ ein vorhandenes plus Bestätigung durch Eintippen des Namens (im Hauptprozess erzwungen).
+* **Sicherheitssicherung** beim Ersetzen (Standard an): SQLite-Export des aktuellen Schemas über die API in den
+  Sicherungsordner, bevor etwas hochgeladen wird. Schlägt sie fehl, wird nichts verändert.
+* **Administrator des Schemas:** Benutzername und Kennwort verlangt die API; die App fragt sie im Dialog ab (nicht
+  `root`, Kennwort wird nicht gespeichert, nach dem Vorgang aus der Oberfläche gelöscht, nur im Hauptprozess und im
+  Upload, nie in Meldungen).
+* **Upload** als Stream (kein Laden der Datei in den Speicher der App). Der Server hält die Datei im Speicher; sehr
+  große Sicherungen belasten ihn (offener Punkt unten). Danach wartet die App bis zu 60 Minuten auf die Antwort.
+* **Zustand nach Fehlern:** Wurde der Upload nicht vollständig gesendet, ist nichts verändert. Nach vollständigem Upload
+  gilt das Schema als unvollständig (der Server kann es schon gelöscht oder halb angelegt haben); bei „neu“ kann es
+  mit einem Klick gelöscht werden, bei „ersetzen“ nennt die Meldung die Sicherheitssicherung. Ein Abbruch beendet nur
+  die Verbindung; der Server kann den Import trotzdem zu Ende führen, der Zustand ist dann unklar (so wird es gemeldet).
+* **Geprüft:** 21 Tests gegen einen lokalen Testserver (multipart-Aufbau und `Content-Length`, Bestätigungen,
+  Sicherheitssicherung, Fehlerstatus, Kennwörter in Meldungen, Abbruch, Zeitablauf).
+
 ## Offene Punkte
 
 * Rechte für den Restore: `CREATE`, `DROP`, `ALTER`, `INSERT` usw. auf dem Zielschema; fehlende Rechte werden beim
   Ausführen gemeldet (kein `SHOW GRANTS`-Vorab-Check).
 
-* Verhalten von `/api/schema/root/import/sqlite/{schema}` beim Ersetzen eines vorhandenen Schemas: Schema und
-  Benutzer werden laut Beschreibung „ersetzt“; ob bestehende Schema-Benutzer erhalten bleiben und ob der Vorgang bei
-  Fehlern ein halb importiertes Schema hinterlässt, ist an einer Testinstanz zu prüfen.
+* Verhalten von `/api/schema/root/import/sqlite/{schema}` an einer echten Serverversion: Der Quelltext zeigt, dass
+  Schema und Administrator neu angelegt werden; ob bestehende weitere Schema-Benutzer erhalten bleiben und was bei
+  einem Fehler übrig bleibt, ist an einer Testinstanz zu prüfen.
 * Der Server nimmt den Upload als Byte-Array entgegen (keine Streaming-Verarbeitung, kein erkennbares
   Größenlimit im Endpunkt). Sehr große Sicherungen belasten den Server-Speicher; ein praktisches Limit ist zu
   messen und im Handbuch zu nennen.
