@@ -9,7 +9,8 @@ const { erzeugeVerbindungsdienst } = require('./verbindung.cjs');
 const { erzeugeDumpdienst } = require('./dump.cjs');
 const { erzeugeSqlitedienst, pruefeServerUrl, istSqliteSicherung, pruefeSqliteDatei, schemaAusSqliteDateiname } = require('./svwsApi.cjs');
 const { erzeugeEinstellungen } = require('./einstellungen.cjs');
-const { erzeugeRestoredienst, listeSicherungsdateien, pruefeDatei, schemaAusDateiname } = require('./restore.cjs');
+const ablage = require('./ablage.cjs');
+const { erzeugeRestoredienst, pruefeDatei } = require('./restore.cjs');
 const { leseEnvDatei } = require('./umgebung.cjs');
 
 const verbindung = erzeugeVerbindungsdienst({ driver: mariadb });
@@ -19,6 +20,8 @@ const dump = erzeugeDumpdienst({
   sitzung: () => verbindung.aktuelleSitzung(),
   werkzeuge: () => sucheWerkzeuge(),
   zielordner: () => einstellungen?.zielordner() ?? null,
+  revision: (schema) => sqlite.revisionFuer(schema),
+  appVersion: app.getVersion(),
 });
 /** Serveradresse und Zertifikatsfreigabe; die Freigabe gilt nur für die Adresse, für die sie erteilt wurde. */
 function serverEinstellung() {
@@ -32,6 +35,7 @@ const sqlite = erzeugeSqlitedienst({
   zielordner: () => einstellungen?.zielordner() ?? null,
   server: serverEinstellung,
   verbindung,
+  appVersion: app.getVersion(),
 });
 const restore = erzeugeRestoredienst({
   sitzung: () => verbindung.aktuelleSitzung(),
@@ -49,17 +53,15 @@ const erlaubteQuellen = new Set();
 const FEHLER_QUELLE = { ok: false, fehler: 'Die Datei wurde nicht über die Auswahl angeboten.' };
 const FEHLER_BELEGT = { ok: false, fehler: 'Es läuft bereits ein Vorgang.' };
 
-/** Format (`sql` oder `sqlite`) und vermuteter Schemaname einer Sicherungsdatei. */
-function formatUndSchema(name) {
-  return istSqliteSicherung(name) ? { format: 'sqlite', schema: schemaAusSqliteDateiname(name) } : { format: 'sql', schema: schemaAusDateiname(name) };
-}
-
 /** Beschreibung einer Sicherungsdatei für die Oberfläche; merkt sich den Pfad als erlaubte Quelle. */
 async function dateiBeschreibung(pfad) {
   const stat = await fs.promises.stat(pfad);
   erlaubteQuellen.add(pfad);
   const name = path.basename(pfad);
-  return { name, pfad, bytes: stat.size, geaendert: stat.mtimeMs, ...formatUndSchema(name) };
+  const format = ablage.formatAusName(name);
+  const meta = await ablage.leseMetadaten(pfad);
+  const ausName = /^(.+?)_\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?\./i.exec(name)?.[1] ?? null;
+  return { name, pfad, bytes: stat.size, geaendert: stat.mtimeMs, format: format ?? 'sql', schema: meta?.schema ?? ausName, meta };
 }
 
 /** Einstellungen für die Oberfläche (ohne Zugangsdaten). */
@@ -157,9 +159,9 @@ const IPC_HANDLERS = {
   'sqlite:abbrechen': () => sqlite.abbrechen(),
   'svws:schemata': () => sqlite.svwsSchemata(),
   'restore:dateien': async () => {
-    const liste = await listeSicherungsdateien(einstellungen?.zielordner() ?? null);
+    const liste = await ablage.listeSicherungen(einstellungen?.zielordner() ?? null);
     for (const datei of liste) erlaubteQuellen.add(datei.pfad);
-    return liste.map((d) => ({ ...d, ...formatUndSchema(d.name) }));
+    return liste;
   },
   'restore:dateiWaehlen': async (event) => {
     const fenster = BrowserWindow.fromWebContents(event.sender);
@@ -175,11 +177,28 @@ const IPC_HANDLERS = {
     if (auswahl.canceled || auswahl.filePaths.length === 0) return null;
     return dateiBeschreibung(auswahl.filePaths[0]);
   },
+  'sicherungen:loeschen': async (_event, pfad) => {
+    if (dump.istBeschaeftigt() || sqlite.istBeschaeftigt() || restore.istBeschaeftigt()) return FEHLER_BELEGT;
+    if (!erlaubteQuellen.has(pfad)) return FEHLER_QUELLE;
+    const r = await ablage.loescheSicherung(einstellungen?.zielordner() ?? null, pfad);
+    if (r.ok) erlaubteQuellen.delete(pfad);
+    return r;
+  },
+  'sicherungen:anzeigen': (_event, pfad) => {
+    if (!erlaubteQuellen.has(pfad)) return FEHLER_QUELLE;
+    shell.showItemInFolder(pfad);
+    return { ok: true, daten: {} };
+  },
   'restore:pruefen': async (_event, pfad) => {
     if (!erlaubteQuellen.has(pfad)) return FEHLER_QUELLE;
-    if (!istSqliteSicherung(pfad)) return pruefeDatei(pfad);
-    const r = await pruefeSqliteDatei(pfad);
-    return r.ok ? { ok: true, daten: { pfad, bytes: r.daten.bytes, komprimiert: false } } : r;
+    const r = istSqliteSicherung(pfad) ? await pruefeSqliteDatei(pfad) : await pruefeDatei(pfad);
+    if (!r.ok) return r;
+    // Prüfsumme aus den Metadaten (ADR 0012): erkennt Beschädigungen und Veränderungen.
+    const pruefsumme = await ablage.pruefePruefsumme(pfad).catch(() => 'unbekannt');
+    if (pruefsumme === 'abweichend') {
+      return { ok: false, fehler: 'Die Prüfsumme der Datei stimmt nicht mit den Metadaten der Sicherung überein. Die Datei wurde verändert oder ist beschädigt und wird nicht eingespielt.' };
+    }
+    return { ok: true, daten: { pfad, bytes: r.daten.bytes, komprimiert: r.daten.komprimiert ?? false, pruefsumme } };
   },
   'restore:zielInfo': (_event, schema) => verbindung.schemaInfo(schema),
   'restore:starten': (event, eingabe) => {

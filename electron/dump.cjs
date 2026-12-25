@@ -22,6 +22,7 @@ const { pipeline } = require('node:stream/promises');
 const { spawn: echterSpawn } = require('node:child_process');
 const { baueOptionsdatei, erzeugeOptionsdatei } = require('./optionsdatei.cjs');
 const { SCHEMA_MUSTER } = require('./verbindung.cjs');
+const ablage = require('./ablage.cjs');
 
 const ENDMARKE = /^-- Dump completed/;
 const ENDE_BYTES = 4096;
@@ -118,18 +119,29 @@ async function legeAb(teil, ziel) {
  * @param {object} abhaengigkeiten
  * @param {() => object | null} abhaengigkeiten.sitzung Zugangsdaten der Anmeldung (nur im Hauptprozess)
  * @param {() => {dump: string | null}} abhaengigkeiten.werkzeuge
- * @param {() => string | null} abhaengigkeiten.zielordner
+ * @param {() => string | null} abhaengigkeiten.zielordner Sicherungsordner; die Sicherung kommt in dessen Schemaordner
+ * @param {(schema: string) => Promise<number | null>} [abhaengigkeiten.revision] Revision des SVWS-Schemas für die Metadaten
+ * @param {string | null} [abhaengigkeiten.appVersion]
  * @param {typeof echterSpawn} [abhaengigkeiten.spawn]
  * @param {() => Date} [abhaengigkeiten.jetzt]
  * @param {string} [abhaengigkeiten.tempVerzeichnis]
  */
-function erzeugeDumpdienst({ sitzung, werkzeuge, zielordner, spawn = echterSpawn, jetzt = () => new Date(), tempVerzeichnis = os.tmpdir() }) {
+function erzeugeDumpdienst({
+  sitzung,
+  werkzeuge,
+  zielordner,
+  spawn = echterSpawn,
+  jetzt = () => new Date(),
+  tempVerzeichnis = os.tmpdir(),
+  revision = async () => null,
+  appVersion = null,
+}) {
   /** @type {{abbrechen: () => void} | null} */
   let laufend = null;
 
   const fehler = (text, extra = {}) => ({ ok: false, fehler: text, ...extra });
 
-  async function starten({ schema, komprimieren = true, onFortschritt = () => undefined }) {
+  async function starten({ schema, komprimieren = true, art = 'sicherung', onFortschritt = () => undefined }) {
     if (laufend !== null) return fehler('Es läuft bereits ein Vorgang.');
     const zugang = sitzung();
     if (zugang === null) return fehler('Nicht angemeldet.');
@@ -156,9 +168,13 @@ function erzeugeDumpdienst({ sitzung, werkzeuge, zielordner, spawn = echterSpawn
     const beginn = Date.now();
     let optionen = null;
     let teil = null;
+    let erfolg = false;
+    let schemaOrdnerPfad = null;
     try {
-      const name = await freierName(ordner, dateiname(schema, jetzt(), komprimieren));
-      const ziel = path.join(ordner, name);
+      const zeitpunkt = jetzt();
+      schemaOrdnerPfad = await ablage.legeSchemaOrdnerAn(ordner, schema);
+      const name = await freierName(schemaOrdnerPfad, dateiname(schema, zeitpunkt, komprimieren));
+      const ziel = path.join(schemaOrdnerPfad, name);
       teil = `${ziel}.part`;
 
       // Optionsdatei mit dem Kennwort: eigenes Verzeichnis (0700), Datei 0600.
@@ -253,15 +269,40 @@ function erzeugeDumpdienst({ sitzung, werkzeuge, zielordner, spawn = echterSpawn
         await fsp.rm(teil, { force: true });
         return fehler(`Die Datei konnte nicht abgelegt werden: ${e.message}`);
       }
+      erfolg = true;
+      const pruefsumme = hash.digest('hex');
+      // Metadaten (ADR 0012). Fehlen sie, bleibt die Sicherung trotzdem gültig.
+      let warnung = null;
+      try {
+        const rev = await revision(schema).catch(() => null);
+        await ablage.schreibeMetadaten(
+          ziel,
+          ablage.baueMetadaten({
+            schema,
+            zeitpunkt,
+            format: komprimieren ? 'sql.gz' : 'sql',
+            art,
+            revision: rev,
+            benutzer: zugang.benutzer,
+            datenbank: `${zugang.host}:${zugang.port}`,
+            bytes: geschrieben,
+            sha256: pruefsumme,
+            app: appVersion,
+          }),
+        );
+      } catch (e) {
+        warnung = `Die Metadaten konnten nicht gespeichert werden: ${e.message}`;
+      }
       return {
         ok: true,
         daten: {
           datei: ziel,
           bytes: geschrieben,
           bytesUnkomprimiert: gelesen,
-          sha256: hash.digest('hex'),
+          sha256: pruefsumme,
           komprimiert: komprimieren,
           dauerMs: Date.now() - beginn,
+          ...(warnung ? { warnung } : {}),
         },
       };
     } catch (e) {
@@ -269,6 +310,7 @@ function erzeugeDumpdienst({ sitzung, werkzeuge, zielordner, spawn = echterSpawn
       return fehler(`Die Sicherung ist fehlgeschlagen: ${e.message}`);
     } finally {
       await optionen?.loeschen();
+      if (!erfolg && schemaOrdnerPfad) await ablage.raeumeAuf(schemaOrdnerPfad);
       laufend = null;
     }
   }

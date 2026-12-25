@@ -8,6 +8,7 @@ import Message from 'primevue/message';
 import ProgressBar from 'primevue/progressbar';
 import { useRestoreStore } from '@/stores/restore';
 import { useSicherungStore } from '@/stores/sicherung';
+import { useSicherungenStore } from '@/stores/sicherungen';
 import { useSitzungStore } from '@/stores/sitzung';
 import { useUmgebungStore } from '@/stores/umgebung';
 import { formatBytes } from '@/utils/format';
@@ -17,6 +18,7 @@ const props = defineProps<{ auswahl: string[] }>();
 
 const sicherung = useSicherungStore();
 const restore = useRestoreStore();
+const sicherungen = useSicherungenStore();
 const sitzung = useSitzungStore();
 const umgebung = useUmgebungStore();
 onMounted(() => void sicherung.laden());
@@ -151,6 +153,21 @@ const gelungen = computed(() => sicherung.ergebnisse.filter((e) => e.ok).length)
       />
     </section>
 
+    <section class="aktion">
+      <h3>Sicherungen</h3>
+      <p class="gedaempft">Vorhandene Sicherungen ansehen (Zeitpunkt, Revision, Benutzer), wiederherstellen oder löschen.</p>
+      <Button
+        label="Sicherungen verwalten …"
+        icon="pi pi-folder-open"
+        severity="secondary"
+        outlined
+        class="aktion-knopf"
+        :disabled="sicherung.zielordner === null"
+        v-tooltip.left="sicherung.zielordner === null ? 'Bitte zuerst in den Einstellungen einen Sicherungsordner wählen.' : ''"
+        @click="sicherungen.oeffnen(auswahl.length === 1 ? auswahl[0] : null)"
+      />
+    </section>
+
     <section v-if="sicherung.laufend" class="aktion laeuft" role="status">
       <div class="zeile">
         <span>
@@ -193,6 +210,7 @@ const gelungen = computed(() => sicherung.ergebnisse.filter((e) => e.ok).length)
               <dt>SHA-256</dt>
               <dd class="mono auswaehlbar">{{ e.daten.sha256 }}</dd>
             </dl>
+            <p v-if="e.daten.warnung" class="fehlt">{{ e.daten.warnung }}</p>
           </template>
           <span v-else>{{ e.fehler }}</span>
         </div>

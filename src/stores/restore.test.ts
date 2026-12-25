@@ -5,8 +5,8 @@ import { useSicherungStore } from './sicherung';
 import { useUmgebungStore } from './umgebung';
 import type { SicherungsDatei, SvwsBackupBridge } from '@/types/bridge';
 
-const SQL: SicherungsDatei = { name: 'svws_a_2026-12-25_090000.sql.gz', pfad: '/b/a.sql.gz', bytes: 1, geaendert: 0, schema: 'svws_a', format: 'sql' };
-const SQLITE: SicherungsDatei = { name: 'svws_a_2026-12-25_090000.sqlite', pfad: '/b/a.sqlite', bytes: 1, geaendert: 0, schema: 'svws_a', format: 'sqlite' };
+const SQL: SicherungsDatei = { name: 'svws_a_2026-12-25_090000.sql.gz', pfad: '/b/a.sql.gz', bytes: 1, geaendert: 0, schema: 'svws_a', format: 'sql.gz', meta: null };
+const SQLITE: SicherungsDatei = { name: 'svws_a_2026-12-25_090000.sqlite', pfad: '/b/a.sqlite', bytes: 1, geaendert: 0, schema: 'svws_a', format: 'sqlite', meta: null };
 
 function aufbau(extra: Record<string, unknown> = {}) {
   const b = {

@@ -14,7 +14,8 @@ darf nicht wie eine gültige Sicherung aussehen.
 
 * **Sicherungsordner:** ein Ordner für die gesamte App, gewählt in den Einstellungen über den Dateidialog des
   Betriebssystems und gemerkt ([ADR 0011](0011-einstellungen-und-sicherungsordner.md)). Dumps werden dort abgelegt,
-  der Restore bietet die Dateien daraus an. Es gibt keinen Standardordner innerhalb des Programmverzeichnisses.
+  der Restore bietet die Dateien daraus an. Es gibt keinen Standardordner innerhalb des Programmverzeichnisses. Darin liegt je Schema ein Unterordner mit den
+  Sicherungen und ihren Metadaten ([ADR 0012](0012-ablage-je-schema-und-metadaten.md)).
 * **Dateiname:** `<schema>_<JJJJ-MM-TT>_<HHMMSS>.sql` bzw. `.sql.gz`
   (Phase 2: `<schema>_<JJJJ-MM-TT>_<HHMMSS>.sqlite`). Zeit in lokaler Zeit; Schemaname wird auf
   Buchstaben, Ziffern, `_`, `-` und `.` bereinigt. Eine vorhandene Datei wird **nie** überschrieben.

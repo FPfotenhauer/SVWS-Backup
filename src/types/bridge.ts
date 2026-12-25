@@ -67,13 +67,40 @@ export interface SicherungsDatei {
   geaendert: number;
   /** Aus dem Dateinamen abgeleiteter Schemaname, sonst `null`. */
   schema: string | null;
-  /** `sql`: SQL-Dump (mariadb-Client); `sqlite`: SQLite-Datenbank oder ZIP (über die API des SVWS-Servers). */
-  format: 'sql' | 'sqlite';
+  /** Format der Datei: SQL-Dump (ggf. gzip) oder SQLite-Datenbank bzw. ZIP (über die API des SVWS-Servers). */
+  format: SicherungsFormat;
+  /** Metadaten aus der Datei `<Sicherung>.meta.json`; `null` bei älteren oder fremden Sicherungen. */
+  meta: SicherungsMeta | null;
+}
+
+export type SicherungsFormat = 'sql' | 'sql.gz' | 'sqlite' | 'zip';
+
+/** Metadaten einer Sicherung (ADR 0012); enthalten nie Zugangsdaten. */
+export interface SicherungsMeta {
+  schema: string | null;
+  /** ISO-Zeitpunkt der Sicherung. */
+  zeitpunkt: string;
+  format: SicherungsFormat | null;
+  /** `sicherheitssicherung`: automatisch vor dem Ersetzen eines Schemas angelegt. */
+  art: 'sicherung' | 'sicherheitssicherung';
+  /** Revision des SVWS-Schemas (laut SVWS-Server), falls bekannt. */
+  revision: number | null;
+  /** Datenbankbenutzer, mit dem gesichert wurde. */
+  benutzer: string | null;
+  /** `host:port` der MariaDB. */
+  datenbank: string | null;
+  /** Adresse des SVWS-Servers (SQLite-Sicherung). */
+  server: string | null;
+  bytes: number | null;
+  sha256: string | null;
+  app: string | null;
 }
 
 export interface DateiPruefung {
   pfad: string;
   bytes: number;
+  /** Prüfsumme gegen die Metadaten: `ok`, `unbekannt` (keine Metadaten). Eine Abweichung ist ein Fehler. */
+  pruefsumme?: 'ok' | 'unbekannt';
   komprimiert: boolean;
 }
 
@@ -129,6 +156,8 @@ export interface DumpErgebnis {
   sha256: string;
   komprimiert: boolean;
   dauerMs: number;
+  /** Die Sicherung ist gültig, aber die Metadaten konnten nicht gespeichert werden. */
+  warnung?: string;
 }
 
 /** Ein SVWS-Schema laut SVWS-Server (nur SVWS-Schemas stehen in der Liste). */
@@ -147,6 +176,7 @@ export interface SqliteErgebnis {
   bytes: number;
   sha256: string;
   dauerMs: number;
+  warnung?: string;
 }
 
 export type Ergebnis<T, F = object> = { ok: true; daten: T } | ({ ok: false; fehler: string; abgebrochen?: boolean } & F);
@@ -169,7 +199,10 @@ export interface SvwsBackupBridge {
   sqliteAbbrechen(): Promise<void>;
   svwsSchemata(): Promise<Ergebnis<SvwsSchemaInfo[], { keineAdresse?: boolean }>>;
   beiSqliteFortschritt(rueckruf: (fortschritt: DumpFortschritt) => void): () => void;
+  /** Sicherungen im Sicherungsordner (Schemaordner und ältere lose Dateien). */
   restoreDateien(): Promise<SicherungsDatei[]>;
+  sicherungLoeschen(pfad: string): Promise<Ergebnis<object>>;
+  sicherungAnzeigen(pfad: string): Promise<Ergebnis<object>>;
   restoreDateiWaehlen(): Promise<SicherungsDatei | null>;
   restorePruefen(pfad: string): Promise<Ergebnis<DateiPruefung>>;
   restoreZielInfo(schema: string): Promise<Ergebnis<ZielInfo>>;

@@ -10,6 +10,7 @@ import AnmeldungView from '@/views/AnmeldungView.vue';
 import SchemaListeView from '@/views/SchemaListeView.vue';
 import EinstellungenDialog from '@/components/EinstellungenDialog.vue';
 import RestoreDialog from '@/components/RestoreDialog.vue';
+import SicherungenDialog from '@/components/SicherungenDialog.vue';
 
 const umgebung = useUmgebungStore();
 const sitzung = useSitzungStore();
@@ -85,5 +86,6 @@ const clientFehlt = computed(() => !umgebung.dumpVerfuegbar || !umgebung.clientV
 
     <EinstellungenDialog v-if="umgebung.inElectron" />
     <RestoreDialog v-if="umgebung.inElectron" />
+    <SicherungenDialog v-if="umgebung.inElectron" />
   </div>
 </template>

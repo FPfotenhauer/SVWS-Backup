@@ -202,8 +202,10 @@ describe('SQLite-Restore über die API', () => {
     existiert = true;
     const e = await dienst().importieren(eingabe({ art: 'ersetzen', bestaetigung: 'svws_neu' }));
     expect(e.ok).toBe(true);
-    expect(anfragen.map((a) => a.method)).toEqual(['GET', 'POST']);
+    expect(anfragen.filter((a) => a.url !== '/api/schema/liste/svws').map((a) => a.method)).toEqual(['GET', 'POST']);
     expect(anfragen[0].url).toBe('/api/schema/export/svws_neu/sqlite');
+    expect(path.dirname(e.daten.sicherung)).toBe(path.join(ordner, 'ablage', 'svws_neu'));
+    expect(JSON.parse(fs.readFileSync(`${e.daten.sicherung}.meta.json`, 'utf8')).art).toBe('sicherheitssicherung');
     expect(path.basename(e.daten.sicherung)).toBe('svws_neu_2026-12-25_100000.sqlite');
     expect(fs.readFileSync(e.daten.sicherung).equals(SQLITE)).toBe(true);
   });

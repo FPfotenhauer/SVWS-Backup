@@ -110,6 +110,8 @@ describe('erzeugeDumpdienst.starten', () => {
       werkzeuge: () => ({ dump: 'dump' in optionen ? optionen.dump : '/usr/bin/mariadb-dump' }),
       zielordner: () => ('ordner' in optionen ? optionen.ordner : ziel),
       jetzt: () => ZEIT,
+      revision: async () => 42,
+      appVersion: '1.2.3',
       tempVerzeichnis: temp,
       spawn: (programm: string, args: string[]) => {
         aufrufe.push({ programm, args });
@@ -131,12 +133,27 @@ describe('erzeugeDumpdienst.starten', () => {
   it('schreibt einen unkomprimierten Dump atomar und prüft ihn', async () => {
     const r = await dienst(liefert(VOLLSTAENDIG)).starten({ schema: 'svws_schule', komprimieren: false });
     expect(r.ok).toBe(true);
-    const datei = path.join(ziel, 'svws_schule_2026-12-25_090507.sql');
+    const datei = path.join(ziel, 'svws_schule', 'svws_schule_2026-12-25_090507.sql');
     expect(r.daten.datei).toBe(datei);
     expect(fs.readFileSync(datei, 'utf8')).toBe(VOLLSTAENDIG);
     expect(r.daten.bytes).toBe(Buffer.byteLength(VOLLSTAENDIG));
     expect(r.daten.sha256).toBe(crypto.createHash('sha256').update(VOLLSTAENDIG).digest('hex'));
-    expect(fs.readdirSync(ziel)).toEqual(['svws_schule_2026-12-25_090507.sql']);
+    expect(fs.readdirSync(ziel)).toEqual(['svws_schule']);
+    expect(fs.readdirSync(path.join(ziel, 'svws_schule')).sort()).toEqual(['svws_schule_2026-12-25_090507.sql', 'svws_schule_2026-12-25_090507.sql.meta.json']);
+    const meta = JSON.parse(fs.readFileSync(`${datei}.meta.json`, 'utf8'));
+    expect(meta).toMatchObject({
+      version: 1,
+      schema: 'svws_schule',
+      zeitpunkt: ZEIT.toISOString(),
+      format: 'sql',
+      art: 'sicherung',
+      revision: 42,
+      benutzer: 'sicherung',
+      datenbank: 'db.example.de:3306',
+      bytes: Buffer.byteLength(VOLLSTAENDIG),
+      sha256: r.daten.sha256,
+    });
+    expect(JSON.stringify(meta)).not.toContain(ZUGANG.kennwort);
     if (process.platform !== 'win32') expect(fs.statSync(datei).mode & 0o777).toBe(0o600);
   });
 
@@ -201,11 +218,12 @@ describe('erzeugeDumpdienst.starten', () => {
   });
 
   it('überschreibt nie eine vorhandene Datei', async () => {
-    const vorhanden = path.join(ziel, 'svws_schule_2026-12-25_090507.sql');
+    const vorhanden = path.join(ziel, 'svws_schule', 'svws_schule_2026-12-25_090507.sql');
+    fs.mkdirSync(path.dirname(vorhanden));
     fs.writeFileSync(vorhanden, 'ALT');
     const r = await dienst(liefert(VOLLSTAENDIG)).starten({ schema: 'svws_schule', komprimieren: false });
     expect(r.ok).toBe(true);
-    expect(r.daten.datei).toBe(path.join(ziel, 'svws_schule_2026-12-25_090507-2.sql'));
+    expect(r.daten.datei).toBe(path.join(ziel, 'svws_schule', 'svws_schule_2026-12-25_090507-2.sql'));
     expect(fs.readFileSync(vorhanden, 'utf8')).toBe('ALT');
   });
 

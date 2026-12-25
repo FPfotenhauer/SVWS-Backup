@@ -199,6 +199,7 @@ function erzeugeRestoredienst({
         const dumpErgebnis = await dump.starten({
           schema,
           komprimieren: true,
+          art: 'sicherheitssicherung',
           onFortschritt: (p) => melde('sicherheitssicherung', { bytesGelesen: p.bytesGelesen }),
         });
         if (!dumpErgebnis.ok) {

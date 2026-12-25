@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('svwsBackup', {
     ipcRenderer.on('sqlite:fortschritt', zuhoerer);
     return () => ipcRenderer.removeListener('sqlite:fortschritt', zuhoerer);
   },
+  sicherungLoeschen: (pfad) => ipcRenderer.invoke('sicherungen:loeschen', pfad),
+  sicherungAnzeigen: (pfad) => ipcRenderer.invoke('sicherungen:anzeigen', pfad),
   restoreDateien: () => ipcRenderer.invoke('restore:dateien'),
   restoreDateiWaehlen: () => ipcRenderer.invoke('restore:dateiWaehlen'),
   restorePruefen: (pfad) => ipcRenderer.invoke('restore:pruefen', pfad),

@@ -11,6 +11,7 @@ import type {
 } from '@/types/bridge';
 import { useSicherungStore } from '@/stores/sicherung';
 import { useUmgebungStore } from '@/stores/umgebung';
+import { istSqliteFormat } from '@/utils/format';
 import { pruefeNeuenSchemanamen, schlageSchemanamenVor } from '@/utils/schema';
 
 export type Art = 'neu' | 'ersetzen';
@@ -63,7 +64,7 @@ export const useRestoreStore = defineStore('restore', () => {
   const bestaetigungOk = computed(() => art.value !== 'ersetzen' || (ersetzenSchema.value !== null && bestaetigung.value === ersetzenSchema.value));
   const zielName = computed(() => (art.value === 'neu' ? neuerName.value : (ersetzenSchema.value ?? '')));
 
-  const istSqlite = computed(() => quelle.value?.format === 'sqlite');
+  const istSqlite = computed(() => quelle.value !== null && istSqliteFormat(quelle.value.format));
   /** Was dem Start im Weg steht (Hinweis für die Oberfläche), sonst `null`. */
   const voraussetzung = computed<string | null>(() => {
     if (quelle.value === null) return null;
@@ -117,6 +118,12 @@ export const useRestoreStore = defineStore('restore', () => {
     neuerName.value = schlageSchemanamenVor(null, schemas, new Date());
     offen.value = true;
     await dateienLaden();
+  }
+
+  /** Öffnet den Dialog mit schon gewählter Sicherung (aus der Verwaltung). */
+  async function oeffnenMit(schemas: string[], datei: SicherungsDatei): Promise<void> {
+    await oeffnen(schemas, datei.schema && schemas.includes(datei.schema) ? [datei.schema] : []);
+    await quelleWaehlen(datei);
   }
 
   function schliessen(): void {
@@ -238,6 +245,7 @@ export const useRestoreStore = defineStore('restore', () => {
     startbar,
     dateienLaden,
     oeffnen,
+    oeffnenMit,
     schliessen,
     quelleWaehlen,
     dateiDialog,

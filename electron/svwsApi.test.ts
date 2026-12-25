@@ -129,7 +129,11 @@ describe('SQLite-Sicherung', () => {
     expect(fs.readFileSync(e.daten.datei).equals(SQLITE)).toBe(true);
     expect(e.daten.bytes).toBe(SQLITE.length);
     expect(e.daten.sha256).toBe(crypto.createHash('sha256').update(SQLITE).digest('hex'));
-    expect(dateien()).toEqual(['svws_a_2026-12-25_100000.sqlite']);
+    expect(dateien()).toEqual(['svws_a']);
+    expect(fs.readdirSync(path.join(ordner, 'svws_a')).sort()).toEqual(['svws_a_2026-12-25_100000.sqlite', 'svws_a_2026-12-25_100000.sqlite.meta.json']);
+    const meta = JSON.parse(fs.readFileSync(`${e.daten.datei}.meta.json`, 'utf8'));
+    expect(meta).toMatchObject({ schema: 'svws_a', format: 'sqlite', art: 'sicherung', benutzer: 'sichern', server: basis, bytes: SQLITE.length, sha256: e.daten.sha256 });
+    expect(JSON.stringify(meta)).not.toContain(KENNWORT);
     expect(meldungen.at(-1)).toBe(SQLITE.length);
     if (process.platform !== 'win32') expect(fs.statSync(e.daten.datei).mode & 0o777).toBe(0o600);
   });
@@ -148,7 +152,21 @@ describe('SQLite-Sicherung', () => {
     await d.starten({ schema: 'svws_a' });
     const zweite = await d.starten({ schema: 'svws_a' });
     expect(path.basename(zweite.daten.datei)).toBe('svws_a_2026-12-25_100000-2.sqlite');
-    expect(dateien()).toHaveLength(2);
+    expect(fs.readdirSync(path.join(ordner, 'svws_a')).filter((n) => !n.endsWith('.meta.json'))).toHaveLength(2);
+  });
+
+  it('schreibt die Revision aus der SVWS-Schemaliste in die Metadaten', async () => {
+    verhalten = (req, res) => {
+      if (req.url === '/api/schema/liste/svws') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify([{ name: 'svws_a', isSVWS: true, revision: 42 }]));
+        return;
+      }
+      res.writeHead(200, { 'Content-Length': SQLITE.length });
+      res.end(SQLITE);
+    };
+    const e = await dienst().starten({ schema: 'svws_a', zip: false });
+    expect(JSON.parse(fs.readFileSync(`${e.daten.datei}.meta.json`, 'utf8')).revision).toBe(42);
   });
 
   it.each([

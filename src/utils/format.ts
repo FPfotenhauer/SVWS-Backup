@@ -19,3 +19,15 @@ export function formatDatumZeit(wert: number | string | null | undefined): strin
   if (Number.isNaN(datum.getTime())) return '–';
   return datum.toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
 }
+
+const FORMAT_TEXT: Record<string, string> = { sql: 'SQL', 'sql.gz': 'SQL (gzip)', sqlite: 'SQLite', zip: 'SQLite (ZIP)' };
+
+/** Lesbare Bezeichnung des Sicherungsformats. */
+export function formatFormat(format: string): string {
+  return FORMAT_TEXT[format] ?? format;
+}
+
+/** `true` für SQLite-Datenbanken und ZIP-Archive (Weg über die API des SVWS-Servers). */
+export function istSqliteFormat(format: string): boolean {
+  return format === 'sqlite' || format === 'zip';
+}

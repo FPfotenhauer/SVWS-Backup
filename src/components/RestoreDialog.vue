@@ -14,7 +14,8 @@ import Select from 'primevue/select';
 import { useRestoreStore } from '@/stores/restore';
 import { useSicherungStore } from '@/stores/sicherung';
 import { useSitzungStore } from '@/stores/sitzung';
-import { formatBytes, formatDatumZeit } from '@/utils/format';
+import { formatBytes, formatDatumZeit, formatFormat } from '@/utils/format';
+import { zeitpunktVon } from '@/stores/sicherungen';
 import type { RestorePhase } from '@/types/bridge';
 
 const restore = useRestoreStore();
@@ -159,15 +160,25 @@ async function neuesSchemaLoeschen(): Promise<void> {
           @row-select="(e) => restore.quelleWaehlen(e.data)"
         >
           <template #empty>Im Sicherungsordner liegen keine Sicherungen (.sql, .sql.gz, .sqlite, .zip).</template>
-          <Column field="name" header="Datei" />
+          <Column header="Schema">
+            <template #body="{ data }">
+              <span :title="data.name">{{ data.schema ?? data.name }}</span>
+            </template>
+          </Column>
+          <Column header="Zeitpunkt">
+            <template #body="{ data }">{{ formatDatumZeit(zeitpunktVon(data)) }}</template>
+          </Column>
+          <Column header="Rev." body-class="zahl" header-class="zahl">
+            <template #body="{ data }">{{ data.meta?.revision ?? '–' }}</template>
+          </Column>
+          <Column header="Benutzer">
+            <template #body="{ data }">{{ data.meta?.benutzer ?? '–' }}</template>
+          </Column>
           <Column header="Format">
-            <template #body="{ data }">{{ data.format === 'sqlite' ? 'SQLite' : 'SQL' }}</template>
+            <template #body="{ data }">{{ formatFormat(data.format) }}</template>
           </Column>
           <Column header="Größe" body-class="zahl" header-class="zahl">
             <template #body="{ data }">{{ formatBytes(data.bytes) }}</template>
-          </Column>
-          <Column header="Geändert">
-            <template #body="{ data }">{{ formatDatumZeit(data.geaendert) }}</template>
           </Column>
         </DataTable>
         <div class="zeile">

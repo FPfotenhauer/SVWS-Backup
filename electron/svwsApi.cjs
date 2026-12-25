@@ -17,6 +17,7 @@ const https = require('node:https');
 const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { SCHEMA_MUSTER, istLokal, istErlaubtesZielschema } = require('./verbindung.cjs');
+const ablage = require('./ablage.cjs');
 const { freierName, legeAb } = require('./dump.cjs');
 
 /** Export großer Schemas dauert; solange der Server nichts sendet, wird so lange gewartet. */
@@ -32,6 +33,8 @@ const FEHLERTEXT_MAX = 2048;
 const SCHEMALISTE_PFAD = '/api/schema/liste/svws';
 const SCHEMALISTE_MAX = 4 * 1024 * 1024;
 const SCHEMALISTE_ZEITLIMIT_MS = 30 * 1000;
+/** Kurzes Zeitlimit für die Revisionsabfrage vor einer Sicherung (best effort). */
+const REVISION_ZEITLIMIT_MS = 5 * 1000;
 
 /**
  * Wandelt die Antwort der Schemaliste in `[{name, revision, verdorben, inKonfiguration, deaktiviert}]`.
@@ -292,15 +295,74 @@ function uebersetzeImportFehler(status, antwort, kennwort, benutzerKennwort) {
  * @param {() => Date} [abhaengigkeiten.jetzt]
  * @param {number} [abhaengigkeiten.leerlaufMs]
  */
-function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, jetzt = () => new Date(), leerlaufMs = LEERLAUF_MS, importLeerlaufMs = IMPORT_LEERLAUF_MS }) {
+function erzeugeSqlitedienst({
+  sitzung,
+  zielordner,
+  server,
+  verbindung = null,
+  jetzt = () => new Date(),
+  leerlaufMs = LEERLAUF_MS,
+  importLeerlaufMs = IMPORT_LEERLAUF_MS,
+  appVersion = null,
+}) {
+  /** Revisionen der SVWS-Schemas aus der letzten Abfrage (kleingeschriebener Name → Revision). */
+  const revisionen = new Map();
   /** Schemas, die der Server für einen Import neu angelegt hat und die nicht fertig wurden (dürfen gelöscht werden). */
   const angelegt = new Set();
   /** @type {{abbrechen: () => void} | null} */
   let laufend = null;
   const fehler = (text, extra = {}) => ({ ok: false, fehler: text, ...extra });
 
-  /** Lädt die SQLite-Sicherung eines Schemas herunter (Sperre und Prüfungen macht der Aufrufer). */
-  async function exportiere({ schema, zugang, adresse, ordner, onFortschritt, steuerung, istAbgebrochen, zip = false }) {
+  /**
+   * Lädt die Sicherung eines Schemas in dessen Ordner und schreibt die Metadaten (ADR 0012). Sperre und Prüfungen
+   * macht der Aufrufer; `ordner` ist der Sicherungsordner.
+   */
+  async function exportiere(parameter) {
+    const { schema, zugang, adresse, ordner, zip = false, art = 'sicherung' } = parameter;
+    const zeitpunkt = jetzt();
+    let ordnerSchema;
+    try {
+      ordnerSchema = await ablage.legeSchemaOrdnerAn(ordner, schema);
+    } catch (e) {
+      return fehler(`Der Ordner für das Schema konnte nicht angelegt werden: ${e.message}`);
+    }
+    const r = await ladeExport({ ...parameter, ordner: ordnerSchema, zeitpunkt });
+    if (!r.ok) {
+      await ablage.raeumeAuf(ordnerSchema);
+      return r;
+    }
+    try {
+      const revision = await revisionFuer(schema);
+      await ablage.schreibeMetadaten(
+        r.daten.datei,
+        ablage.baueMetadaten({
+          schema,
+          zeitpunkt,
+          format: zip ? 'zip' : 'sqlite',
+          art,
+          revision,
+          benutzer: zugang.benutzer,
+          datenbank: `${zugang.host}:${zugang.port}`,
+          server: adresse.daten.url,
+          bytes: r.daten.bytes,
+          sha256: r.daten.sha256,
+          app: appVersion,
+        }),
+      );
+    } catch (e) {
+      return { ...r, daten: { ...r.daten, warnung: `Die Metadaten konnten nicht gespeichert werden: ${e.message}` } };
+    }
+    return r;
+  }
+
+  /** Revision laut SVWS-Server: fragt kurz neu ab, sonst gilt die letzte bekannte (oder `null`). */
+  async function revisionFuer(schema) {
+    await svwsSchemata({ zeitlimitMs: REVISION_ZEITLIMIT_MS }).catch(() => undefined);
+    return revisionen.get(schema.toLowerCase()) ?? null;
+  }
+
+  /** Lädt die Datei herunter (ohne Metadaten); `ordner` ist hier schon der Ordner des Schemas. */
+  async function ladeExport({ schema, zugang, adresse, ordner, zeitpunkt, onFortschritt, steuerung, istAbgebrochen, zip = false }) {
     const beginn = Date.now();
     let teil = null;
     try {
@@ -326,7 +388,7 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
         return fehler(uebersetzeHttpFehler(antwort.statusCode, text, zugang.kennwort));
       }
 
-      const name = await freierName(ordner, sqliteDateiname(schema, jetzt(), zip));
+      const name = await freierName(ordner, sqliteDateiname(schema, zeitpunkt, zip));
       const ziel = path.join(ordner, name);
       teil = `${ziel}.part`;
 
@@ -524,6 +586,7 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
           adresse,
           ordner,
           onFortschritt: (f) => onFortschritt({ phase: 'sicherheitssicherung', ...f }),
+          art: 'sicherheitssicherung',
           steuerung,
           istAbgebrochen: () => abgebrochen,
         });
@@ -602,13 +665,13 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
    * Fragt die Liste der SVWS-Schemas samt Revision ab (nur lesend, braucht keine Sperre). Schemas, die nicht in der
    * Liste stehen, sind keine SVWS-Schemas.
    */
-  async function svwsSchemata() {
+  async function svwsSchemata({ zeitlimitMs = SCHEMALISTE_ZEITLIMIT_MS } = {}) {
     const zugang = sitzung();
     if (zugang === null) return fehler('Nicht angemeldet.');
     const adresse = pruefeServerUrl(server().url);
     if (!adresse.ok) return fehler(`${adresse.fehler} Sie wird in den Einstellungen eingetragen.`, { keineAdresse: true });
     const steuerung = new AbortController();
-    const zeitgeber = setTimeout(() => steuerung.abort(), SCHEMALISTE_ZEITLIMIT_MS);
+    const zeitgeber = setTimeout(() => steuerung.abort(), zeitlimitMs);
     try {
       const kopf = `Basic ${Buffer.from(`${zugang.benutzer}:${zugang.kennwort}`, 'utf8').toString('base64')}`;
       let antwort;
@@ -618,7 +681,7 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
           accept: 'application/json',
           kennwortKopf: kopf,
           selbstsigniert: server().selbstsigniert,
-          leerlaufMs: SCHEMALISTE_ZEITLIMIT_MS,
+          leerlaufMs: zeitlimitMs,
           signal: steuerung.signal,
         });
       } catch (e) {
@@ -635,6 +698,8 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
       }
       const liste = leseSchemaliste(text);
       if (liste === null) return fehler('Die Antwort des SVWS-Servers ist keine Schemaliste.');
+      revisionen.clear();
+      for (const e of liste) if (e.revision !== null) revisionen.set(e.name.toLowerCase(), e.revision);
       return { ok: true, daten: liste };
     } catch (e) {
       return fehler(`Abfrage der SVWS-Schemas fehlgeschlagen: ${bereinige(e?.message ?? e, zugang.kennwort)}`);
@@ -658,6 +723,7 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
     starten,
     importieren,
     svwsSchemata,
+    revisionFuer,
     loescheAngelegtesSchema,
     abbrechen: () => laufend?.abbrechen(),
     istBeschaeftigt: () => laufend !== null,
