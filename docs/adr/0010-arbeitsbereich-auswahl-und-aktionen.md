@@ -30,6 +30,14 @@ SQLite-Backup (ADR 0006) kommen weitere Aktionen hinzu, die zu einer Auswahl pas
   Ein Fehler bei einem Schema stoppt den Lauf **nicht**; die übrigen werden weiter gesichert und das Ergebnis je
   Schema ausgewiesen. „Abbrechen“ beendet das laufende Schema und startet die übrigen nicht mehr (sie erscheinen
   als „Nicht gestartet (abgebrochen)“).
+* **SVWS-Schemas:** Der SVWS-Server liefert über `GET /api/schema/liste/svws` ([ADR 0006](0006-sqlite-backup-ueber-svws-api.md))
+  die Liste der SVWS-Schemas mit Datenbank-Revision (nur echte SVWS-Schemas stehen darin). Die Schemaliste zeigt daraus die
+  Spalte **Revision** (bei Fremdschemas „–“) und die Kennzeichen „verdorben“ und „deaktiviert“. Der Schalter
+  **„Nur SVWS-Schemas“** ist standardmäßig an und blendet alle anderen Schemas aus. Er wirkt nur, wenn die Liste vom
+  Server kam: ohne Serveradresse oder bei einem Fehler (z. B. fehlende root-Rechte) werden alle Schemas gezeigt, mit
+  Hinweis, und der Schalter ist gesperrt. Die Abfrage läuft bei Anmeldung, „Aktualisieren“ und nach Änderung der
+  Serveradresse; der Namensvergleich ignoriert die Groß-/Kleinschreibung. Ausgeblendete Schemas verlassen die Auswahl,
+  zählen aber weiter für die Namensprüfung beim Wiederherstellen.
 * Die Auswahl bleibt nach „Aktualisieren“ erhalten, soweit die Schemas noch existieren.
 * **Schmale Fenster** (unter etwa 960 px): Aktionsbereich unter der Liste statt daneben.
 * **Wiederherstellen** wirkt auf genau ein Ziel (ADR 0008) und öffnet einen Dialog. Die Auswahl wird nur als

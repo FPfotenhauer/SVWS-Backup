@@ -411,6 +411,7 @@ textarea,
 .p-datatable-thead > tr > th.zahl,
 .p-datatable-tbody > tr > td.zahl {
   text-align: right;
+  white-space: nowrap;
 }
 .p-datatable-thead > tr > th.zahl .p-datatable-column-header-content {
   justify-content: flex-end;
@@ -490,4 +491,18 @@ textarea,
 /* Grid-Kinder dürfen schmaler werden als ihr Inhalt (Schemaliste in der schmalen Spalte). */
 .karte > * {
   min-width: 0;
+}
+
+.schema-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.schema-filter label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
 }

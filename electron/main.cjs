@@ -155,6 +155,7 @@ const IPC_HANDLERS = {
     });
   },
   'sqlite:abbrechen': () => sqlite.abbrechen(),
+  'svws:schemata': () => sqlite.svwsSchemata(),
   'restore:dateien': async () => {
     const liste = await listeSicherungsdateien(einstellungen?.zielordner() ?? null);
     for (const datei of liste) erlaubteQuellen.add(datei.pfad);

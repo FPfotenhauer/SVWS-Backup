@@ -28,6 +28,34 @@ const ANTWORT_MAX = 1024 * 1024;
 const SQLITE_KOPF = Buffer.from('SQLite format 3\0', 'latin1');
 const FEHLERTEXT_MAX = 2048;
 
+/** Pfad der Liste der SVWS-Schemas (root-Rechte). */
+const SCHEMALISTE_PFAD = '/api/schema/liste/svws';
+const SCHEMALISTE_MAX = 4 * 1024 * 1024;
+const SCHEMALISTE_ZEITLIMIT_MS = 30 * 1000;
+
+/**
+ * Wandelt die Antwort der Schemaliste in `[{name, revision, verdorben, inKonfiguration, deaktiviert}]`.
+ * Einträge ohne Namen oder Revision werden verworfen.
+ */
+function leseSchemaliste(text) {
+  let roh;
+  try {
+    roh = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(roh)) return null;
+  return roh
+    .filter((e) => e && typeof e.name === 'string' && e.name !== '' && e.isSVWS !== false)
+    .map((e) => ({
+      name: e.name,
+      revision: Number.isFinite(e.revision) && e.revision >= 0 ? Number(e.revision) : null,
+      verdorben: e.isTainted === true,
+      inKonfiguration: e.isInConfig === true,
+      deaktiviert: e.isDeactivated === true,
+    }));
+}
+
 /** Pfad des Exports eines Schemas: SQLite-Datei oder ZIP mit der SQLite-Datei. */
 function exportPfad(schema, zip = false) {
   return `/api/schema/export/${encodeURIComponent(schema)}/${zip ? 'zip' : 'sqlite'}`;
@@ -570,6 +598,51 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
     }
   }
 
+  /**
+   * Fragt die Liste der SVWS-Schemas samt Revision ab (nur lesend, braucht keine Sperre). Schemas, die nicht in der
+   * Liste stehen, sind keine SVWS-Schemas.
+   */
+  async function svwsSchemata() {
+    const zugang = sitzung();
+    if (zugang === null) return fehler('Nicht angemeldet.');
+    const adresse = pruefeServerUrl(server().url);
+    if (!adresse.ok) return fehler(`${adresse.fehler} Sie wird in den Einstellungen eingetragen.`, { keineAdresse: true });
+    const steuerung = new AbortController();
+    const zeitgeber = setTimeout(() => steuerung.abort(), SCHEMALISTE_ZEITLIMIT_MS);
+    try {
+      const kopf = `Basic ${Buffer.from(`${zugang.benutzer}:${zugang.kennwort}`, 'utf8').toString('base64')}`;
+      let antwort;
+      try {
+        antwort = await sendeAnfrage({
+          url: `${adresse.daten.url}${SCHEMALISTE_PFAD}`,
+          accept: 'application/json',
+          kennwortKopf: kopf,
+          selbstsigniert: server().selbstsigniert,
+          leerlaufMs: SCHEMALISTE_ZEITLIMIT_MS,
+          signal: steuerung.signal,
+        });
+      } catch (e) {
+        if (steuerung.signal.aborted) return fehler('Zeitüberschreitung beim Abfragen der SVWS-Schemas.');
+        return fehler(uebersetzeNetzfehler(e, zugang.kennwort));
+      }
+      const text = await leseKurz(antwort, SCHEMALISTE_MAX);
+      if (antwort.statusCode !== 200) {
+        const meldung =
+          antwort.statusCode === 403
+            ? 'Der Benutzer darf die SVWS-Schemas nicht abfragen (root-Rechte nötig).'
+            : uebersetzeHttpFehler(antwort.statusCode, text, zugang.kennwort);
+        return fehler(meldung);
+      }
+      const liste = leseSchemaliste(text);
+      if (liste === null) return fehler('Die Antwort des SVWS-Servers ist keine Schemaliste.');
+      return { ok: true, daten: liste };
+    } catch (e) {
+      return fehler(`Abfrage der SVWS-Schemas fehlgeschlagen: ${bereinige(e?.message ?? e, zugang.kennwort)}`);
+    } finally {
+      clearTimeout(zeitgeber);
+    }
+  }
+
   /** Löscht ein Schema, das ein fehlgeschlagener Import neu angelegt hat. Sonst nichts. */
   async function loescheAngelegtesSchema(schema) {
     if (typeof schema !== 'string' || !angelegt.has(schema)) {
@@ -584,6 +657,7 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
   return {
     starten,
     importieren,
+    svwsSchemata,
     loescheAngelegtesSchema,
     abbrechen: () => laufend?.abbrechen(),
     istBeschaeftigt: () => laufend !== null,
@@ -591,6 +665,7 @@ function erzeugeSqlitedienst({ sitzung, zielordner, server, verbindung = null, j
 }
 
 module.exports = {
+  leseSchemaliste,
   exportPfad,
   pruefeServerUrl,
   uebersetzeHttpFehler,

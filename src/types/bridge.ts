@@ -131,6 +131,17 @@ export interface DumpErgebnis {
   dauerMs: number;
 }
 
+/** Ein SVWS-Schema laut SVWS-Server (nur SVWS-Schemas stehen in der Liste). */
+export interface SvwsSchemaInfo {
+  name: string;
+  /** Revision der Datenbank; `null`, wenn der Server keine nennt. */
+  revision: number | null;
+  /** Als „verdorben“ markiert, nicht mehr für den produktiven Einsatz gedacht. */
+  verdorben: boolean;
+  inKonfiguration: boolean;
+  deaktiviert: boolean;
+}
+
 export interface SqliteErgebnis {
   datei: string;
   bytes: number;
@@ -156,6 +167,7 @@ export interface SvwsBackupBridge {
   serverSetzen(eingabe: { url: string; selbstsigniert: boolean }): Promise<Ergebnis<Einstellungen>>;
   sqliteStarten(eingabe: { schema: string; zip: boolean }): Promise<Ergebnis<SqliteErgebnis>>;
   sqliteAbbrechen(): Promise<void>;
+  svwsSchemata(): Promise<Ergebnis<SvwsSchemaInfo[], { keineAdresse?: boolean }>>;
   beiSqliteFortschritt(rueckruf: (fortschritt: DumpFortschritt) => void): () => void;
   restoreDateien(): Promise<SicherungsDatei[]>;
   restoreDateiWaehlen(): Promise<SicherungsDatei | null>;

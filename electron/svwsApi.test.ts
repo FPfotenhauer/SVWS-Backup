@@ -305,3 +305,86 @@ describe('ZIP-Export', () => {
     expect(fs.readdirSync(ordner)).toEqual([]);
   });
 });
+
+describe('Liste der SVWS-Schemas', () => {
+  const { leseSchemaliste } = require('./svwsApi.cjs');
+  it('liest Name und Revision und verwirft Unbrauchbares', () => {
+    const liste = leseSchemaliste(
+      JSON.stringify([
+        { name: 'svws_a', username: 'x', isSVWS: true, revision: 42, isTainted: false, isInConfig: true, isDeactivated: false },
+        { name: 'svws_b', isSVWS: true, revision: -1, isTainted: true, isInConfig: false, isDeactivated: true },
+        { name: 'fremd', isSVWS: false, revision: -1 },
+        { isSVWS: true },
+        null,
+      ]),
+    );
+    expect(liste).toEqual([
+      { name: 'svws_a', revision: 42, verdorben: false, inKonfiguration: true, deaktiviert: false },
+      { name: 'svws_b', revision: null, verdorben: true, inKonfiguration: false, deaktiviert: true },
+    ]);
+    expect(leseSchemaliste('kein json')).toBeNull();
+    expect(leseSchemaliste('{"a":1}')).toBeNull();
+  });
+});
+
+describe('Abfrage der SVWS-Schemas', () => {
+  let server: http.Server;
+  let basis: string;
+  let verhalten: (req: http.IncomingMessage, res: http.ServerResponse) => void;
+  let anfragen: http.IncomingMessage[];
+  beforeEach(async () => {
+    anfragen = [];
+    verhalten = (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify([{ name: 'svws_a', isSVWS: true, revision: 7 }]));
+    };
+    server = http.createServer((req, res) => {
+      anfragen.push(req);
+      verhalten(req, res);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    basis = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  });
+  const dienst = (extra: object = {}) =>
+    erzeugeSqlitedienst({
+      sitzung: () => ({ benutzer: 'root', kennwort: KENNWORT }),
+      zielordner: () => null,
+      server: () => ({ url: basis, selbstsigniert: false }),
+      ...extra,
+    });
+
+  it('ruft die Liste mit Basic Auth ab', async () => {
+    const r = await dienst().svwsSchemata();
+    expect(r).toEqual({ ok: true, daten: [{ name: 'svws_a', revision: 7, verdorben: false, inKonfiguration: false, deaktiviert: false }] });
+    expect(anfragen[0].url).toBe('/api/schema/liste/svws');
+    expect(anfragen[0].headers.accept).toBe('application/json');
+    expect(anfragen[0].headers.authorization).toBe(`Basic ${Buffer.from(`root:${KENNWORT}`).toString('base64')}`);
+  });
+  it('meldet 403 verständlich und ohne Kennwort', async () => {
+    verhalten = (_req, res) => {
+      res.writeHead(403);
+      res.end(KENNWORT);
+    };
+    const r = await dienst().svwsSchemata();
+    expect(r.ok).toBe(false);
+    expect(r.fehler).toMatch(/root-Rechte/);
+    expect(r.fehler).not.toContain(KENNWORT);
+  });
+  it('kennzeichnet eine fehlende Serveradresse', async () => {
+    const r = await dienst({ server: () => ({ url: null, selbstsigniert: false }) }).svwsSchemata();
+    expect(r).toMatchObject({ ok: false, keineAdresse: true });
+    expect(anfragen).toHaveLength(0);
+  });
+  it('lehnt Nicht-JSON ab und verlangt eine Anmeldung', async () => {
+    verhalten = (_req, res) => {
+      res.writeHead(200);
+      res.end('<html>');
+    };
+    expect((await dienst().svwsSchemata()).fehler).toMatch(/keine Schemaliste/);
+    expect((await dienst({ sitzung: () => null }).svwsSchemata()).fehler).toMatch(/Nicht angemeldet/);
+  });
+});

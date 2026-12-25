@@ -73,6 +73,8 @@ async function serverSpeichern(): Promise<void> {
   if (serverFehler.value === null) {
     adresse.value = sicherung.serverUrl ?? '';
     serverGespeichert.value = true;
+    // Mit neuer Adresse oder Zertifikatsfreigabe die Liste der SVWS-Schemas neu abfragen.
+    if (sitzung.angemeldet) void sitzung.svwsSchemataLaden();
   }
 }
 </script>

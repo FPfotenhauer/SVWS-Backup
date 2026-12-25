@@ -1,6 +1,9 @@
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
-import type { Anmeldedaten, SchemaEintrag, SvwsBackupBridge, Verbindungsinfo } from '@/types/bridge';
+import type { Anmeldedaten, SchemaEintrag, SvwsBackupBridge, SvwsSchemaInfo, Verbindungsinfo } from '@/types/bridge';
+
+/** Stand der Abfrage der SVWS-Schemas beim SVWS-Server (ADR 0006). */
+export type SvwsStatus = 'offen' | 'laedt' | 'ok' | 'fehler' | 'ohneAdresse';
 
 const SPEICHER_SCHLUESSEL = 'svws-backup.verbindung';
 
@@ -34,8 +37,21 @@ export const useSitzungStore = defineStore('sitzung', () => {
   const schemata = ref<SchemaEintrag[]>([]);
   const fehler = ref<string | null>(null);
   const beschaeftigt = ref(false);
+  /** SVWS-Schemas laut SVWS-Server, nach kleingeschriebenem Namen (der Server kann die Schreibweise anpassen). */
+  const svwsInfos = ref<Record<string, SvwsSchemaInfo>>({});
+  const svwsStatus = ref<SvwsStatus>('offen');
+  const svwsFehler = ref<string | null>(null);
+  /** Nur SVWS-Schemas anzeigen (Voreinstellung); wirkt nur, wenn die SVWS-Schemas bekannt sind. */
+  const nurSvws = ref(true);
 
   const angemeldet = computed(() => verbindung.value !== null);
+
+  function svwsInfo(name: string): SvwsSchemaInfo | null {
+    return svwsInfos.value[name.toLowerCase()] ?? null;
+  }
+  /** Die Liste ist nur dann ein Filter, wenn der Server sie geliefert hat. */
+  const filterAktiv = computed(() => nurSvws.value && svwsStatus.value === 'ok');
+  const sichtbareSchemata = computed(() => (filterAktiv.value ? schemata.value.filter((s) => svwsInfo(s.name) !== null) : schemata.value));
 
   function bruecke(): SvwsBackupBridge {
     if (!window.svwsBackup) throw new Error('Nur in der Desktop-App verfügbar.');
@@ -60,7 +76,34 @@ export const useSitzungStore = defineStore('sitzung', () => {
     }
   }
 
+  /** Fragt beim SVWS-Server die SVWS-Schemas samt Revision ab; Fehler sind nicht schlimm (dann werden alle gezeigt). */
+  async function svwsSchemataLaden(): Promise<void> {
+    svwsStatus.value = 'laedt';
+    svwsFehler.value = null;
+    try {
+      const antwort = await bruecke().svwsSchemata();
+      if (antwort.ok) {
+        svwsInfos.value = Object.fromEntries(antwort.daten.map((e) => [e.name.toLowerCase(), e]));
+        svwsStatus.value = 'ok';
+      } else {
+        svwsInfos.value = {};
+        svwsStatus.value = antwort.keineAdresse ? 'ohneAdresse' : 'fehler';
+        svwsFehler.value = antwort.fehler;
+      }
+    } catch (e) {
+      svwsInfos.value = {};
+      svwsStatus.value = 'fehler';
+      svwsFehler.value = e instanceof Error ? e.message : String(e);
+    }
+  }
+
   async function schemataLaden(): Promise<void> {
+    // Die Abfrage beim SVWS-Server kann dauern; die Liste erscheint sofort und wird danach gefiltert.
+    void svwsSchemataLaden();
+    await schemataEinlesen();
+  }
+
+  async function schemataEinlesen(): Promise<void> {
     const antwort = await bruecke().schemata();
     if (antwort.ok) {
       schemata.value = antwort.daten;
@@ -76,7 +119,27 @@ export const useSitzungStore = defineStore('sitzung', () => {
     verbindung.value = null;
     schemata.value = [];
     fehler.value = null;
+    svwsInfos.value = {};
+    svwsStatus.value = 'offen';
+    svwsFehler.value = null;
   }
 
-  return { verbindung, schemata, fehler, beschaeftigt, angemeldet, anmelden, schemataLaden, abmelden };
+  return {
+    verbindung,
+    schemata,
+    fehler,
+    beschaeftigt,
+    angemeldet,
+    svwsInfos,
+    svwsStatus,
+    svwsFehler,
+    nurSvws,
+    filterAktiv,
+    sichtbareSchemata,
+    svwsInfo,
+    anmelden,
+    schemataLaden,
+    svwsSchemataLaden,
+    abmelden,
+  };
 });

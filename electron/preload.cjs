@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('svwsBackup', {
   datenbankSetzen: (eingabe) => ipcRenderer.invoke('einstellungen:datenbankSetzen', eingabe),
   serverSetzen: (eingabe) => ipcRenderer.invoke('einstellungen:serverSetzen', eingabe),
   sqliteStarten: (eingabe) => ipcRenderer.invoke('sqlite:starten', eingabe),
+  svwsSchemata: () => ipcRenderer.invoke('svws:schemata'),
   sqliteAbbrechen: () => ipcRenderer.invoke('sqlite:abbrechen'),
   beiSqliteFortschritt: (rueckruf) => {
     const zuhoerer = (_event, fortschritt) => rueckruf(fortschritt);
