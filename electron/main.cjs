@@ -373,6 +373,7 @@ function createWindow() {
     minWidth: MINDEST.width,
     minHeight: MINDEST.height,
     title: 'SVWS Backup',
+    icon: path.join(__dirname, '..', 'build', 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
