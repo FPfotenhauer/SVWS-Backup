@@ -1,20 +1,10 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import type { DatenbankTls, Ergebnis, DumpErgebnis, DumpFortschritt, SqliteErgebnis, SvwsBackupBridge } from '@/types/bridge';
+import { useLaeufeStore } from '@/stores/laeufe';
+import type { DatenbankServer, DatenbankTls, Einstellungen, Ergebnis, DumpErgebnis, DumpFortschritt, SqliteErgebnis, SvwsBackupBridge } from '@/types/bridge';
 
 /** Art der Sicherung: SQL-Dump über `mariadb-dump` (ADR 0003) oder SQLite über die API (ADR 0006). */
 export type Format = 'SQL-Dump' | 'SQLite';
-
-/** Eine Zeile des Verlaufs (ADR 0005): ohne Zugangsdaten, nur für die Dauer der Sitzung. */
-export interface VerlaufEintrag {
-  zeit: Date;
-  schema: string;
-  format: Format;
-  datei: string | null;
-  bytes: number | null;
-  ergebnis: string;
-  ok: boolean;
-}
 
 /** Ergebnis eines Schemas im aktuellen Sicherungslauf. */
 export interface SchemaErgebnis {
@@ -27,8 +17,9 @@ export interface SchemaErgebnis {
   abgebrochen?: boolean;
 }
 
-/** SQL-Dump (ADR 0003, ADR 0005): Zielordner, Ablauf über mehrere Schemas, Verlauf (ADR 0010). */
+/** SQL-Dump (ADR 0003, ADR 0005): Zielordner, Ablauf über mehrere Schemas (ADR 0010). */
 export const useSicherungStore = defineStore('sicherung', () => {
+  const laeufe = useLaeufeStore();
   /** Sicherungsordner der gesamten App (ADR 0011); gewählt wird er in den Einstellungen. */
   const zielordner = ref<string | null>(null);
   /** `true`, wenn der Ordner die Voreinstellung der Entwicklungsumgebung (`.env`) ist. */
@@ -41,6 +32,8 @@ export const useSicherungStore = defineStore('sicherung', () => {
   const serverUrl = ref<string | null>(null);
   const serverVoreinstellung = ref(false);
   const selbstsigniert = ref(false);
+  /** Gemerkter Datenbankserver; belegt die Anmeldemaske vor, `null`, solange keiner gespeichert ist. */
+  const datenbankServer = ref<DatenbankServer | null>(null);
   /** TLS zur MariaDB; gilt ab der nächsten Anmeldung. */
   const datenbankTls = ref<DatenbankTls>({ modus: 'auto', zertifikatVertrauen: false });
   /** Format des laufenden bzw. zuletzt abgeschlossenen Laufs. */
@@ -52,7 +45,6 @@ export const useSicherungStore = defineStore('sicherung', () => {
   const gesamt = ref(0);
   const fortschritt = ref<DumpFortschritt | null>(null);
   const ergebnisse = ref<SchemaErgebnis[]>([]);
-  const verlauf = ref<VerlaufEintrag[]>([]);
 
   let abbruchAngefordert = false;
 
@@ -61,12 +53,13 @@ export const useSicherungStore = defineStore('sicherung', () => {
     return window.svwsBackup;
   }
 
-  function uebernehme(e: { zielordner: string | null; voreinstellung: boolean; serverUrl: string | null; serverVoreinstellung: boolean; selbstsigniert: boolean; datenbankTls?: DatenbankTls }): void {
+  function uebernehme(e: Einstellungen): void {
     zielordner.value = e.zielordner;
     voreinstellung.value = e.voreinstellung;
     serverUrl.value = e.serverUrl;
     serverVoreinstellung.value = e.serverVoreinstellung;
     selbstsigniert.value = e.selbstsigniert;
+    datenbankServer.value = e.datenbankServer ?? null;
     if (e.datenbankTls) datenbankTls.value = e.datenbankTls;
   }
 
@@ -76,6 +69,14 @@ export const useSicherungStore = defineStore('sicherung', () => {
 
   async function zielordnerWaehlen(): Promise<void> {
     uebernehme(await bruecke().zielordnerWaehlen());
+  }
+
+  /** Speichert Host und Port der MariaDB; gibt eine Fehlermeldung zurück oder `null`. */
+  async function datenbankServerSetzen(server: DatenbankServer): Promise<string | null> {
+    const antwort = await bruecke().datenbankServerSetzen(server);
+    if (!antwort.ok) return antwort.fehler;
+    uebernehme(antwort.daten);
+    return null;
   }
 
   /** Speichert die TLS-Einstellung der Datenbank. */
@@ -92,10 +93,6 @@ export const useSicherungStore = defineStore('sicherung', () => {
     if (!antwort.ok) return antwort.fehler;
     uebernehme(antwort.daten);
     return null;
-  }
-
-  function protokolliere(eintrag: Omit<VerlaufEintrag, 'zeit' | 'format'>): void {
-    verlauf.value.unshift({ zeit: new Date(), format: format.value, ...eintrag });
   }
 
   /**
@@ -126,23 +123,15 @@ export const useSicherungStore = defineStore('sicherung', () => {
           art === 'SQLite' ? await b.sqliteStarten({ schema: name, zip: zipArchiv.value }) : await b.dumpStarten({ schema: name, komprimieren: komprimieren.value });
         if (antwort.ok) {
           ergebnisse.value.push({ schema: name, ok: true, daten: antwort.daten });
-          protokolliere({ schema: name, datei: antwort.daten.datei, bytes: antwort.daten.bytes, ergebnis: 'erfolgreich', ok: true });
         } else {
-          const abgebrochen = antwort.abgebrochen === true;
-          ergebnisse.value.push({ schema: name, ok: false, fehler: antwort.fehler, abgebrochen });
-          protokolliere({
-            schema: name,
-            datei: null,
-            bytes: null,
-            ergebnis: abgebrochen ? 'abgebrochen' : antwort.fehler,
-            ok: false,
-          });
+          ergebnisse.value.push({ schema: name, ok: false, fehler: antwort.fehler, abgebrochen: antwort.abgebrochen === true });
         }
       }
     } finally {
       meldungAbmelden();
       laufend.value = false;
       schema.value = null;
+      if (ergebnisse.value.length > 0) laeufe.hinzufuegen({ art: 'sicherung', format: art, ergebnisse: [...ergebnisse.value] });
     }
   }
 
@@ -154,7 +143,7 @@ export const useSicherungStore = defineStore('sicherung', () => {
   function zuruecksetzen(): void {
     ergebnisse.value = [];
     fortschritt.value = null;
-    verlauf.value = [];
+    laeufe.leeren();
   }
 
   return {
@@ -163,6 +152,8 @@ export const useSicherungStore = defineStore('sicherung', () => {
     serverUrl,
     serverVoreinstellung,
     selbstsigniert,
+    datenbankServer,
+    datenbankServerSetzen,
     datenbankTls,
     datenbankTlsSetzen,
     format,
@@ -174,7 +165,6 @@ export const useSicherungStore = defineStore('sicherung', () => {
     gesamt,
     fortschritt,
     ergebnisse,
-    verlauf,
     laden,
     zielordnerWaehlen,
     serverSetzen,

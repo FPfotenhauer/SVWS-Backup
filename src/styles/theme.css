@@ -173,7 +173,9 @@ textarea,
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.4rem 1rem;
+  gap: 1rem;
+  min-height: 5rem;
+  padding: 0.75rem 1.25rem;
   background: var(--surface);
   border-bottom: 1px solid var(--app-border);
 }
@@ -181,14 +183,29 @@ textarea,
 .marke {
   display: flex;
   align-items: center;
-  gap: 0.6rem;
-  color: var(--accent);
-  font-size: 1.15rem;
+  gap: 0.9rem;
+}
+
+.pi.marke-symbol {
+  display: grid;
+  place-items: center;
+  width: 3.2rem;
+  height: 3.2rem;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--surface);
+  font-size: 1.6rem;
 }
 
 .marke-name {
+  margin: 0;
+  font-size: 1.6rem;
   font-weight: 700;
-  color: var(--app-ink);
+  line-height: 1.2;
+}
+
+.marke p {
+  margin: 0;
 }
 
 .kopf-rechts {
@@ -242,50 +259,112 @@ textarea,
   align-items: start;
 }
 
+/* Rechte Spalte: Aktionen und darunter der Status. */
+.seitenspalte {
+  display: grid;
+  gap: 1rem;
+  /* Bleibt beim Scrollen der Schemaliste im Blick; bei wenig Höhe scrollt sie selbst. */
+  position: sticky;
+  top: 1.25rem;
+  max-height: calc(100vh - 7.5rem);
+  overflow-y: auto;
+}
+
+/* Schmale Fenster: Aktionen und Status unter der Schemaliste, die Seite scrollt als Ganzes. */
 @media (max-width: 960px) {
   .arbeitsbereich {
     grid-template-columns: minmax(0, 1fr);
   }
-  .aktionen-panel {
+  .seitenspalte {
     position: static;
     max-height: none;
+    overflow: visible;
   }
 }
 
-.aktionen-panel {
-  gap: 1rem;
-  /* Bleibt beim Scrollen der Schemaliste im Blick; bei wenig Höhe scrollt es selbst. */
-  position: sticky;
-  top: 1.25rem;
-  max-height: calc(100vh - 6rem);
-  overflow-y: auto;
-}
-
-.aktion {
-  display: grid;
-  gap: 0.6rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--app-border);
-}
-
-.aktion h3 {
+.aktionen-kopf {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.auswahl-zahl {
+  padding: 0.15rem 0.7rem;
+  border: 1px solid var(--app-border);
+  border-radius: 999px;
+  color: var(--backup-muted);
+  font-size: 0.9rem;
+}
+
+.auswahl-zahl--aktiv {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Höchstens zwei Kacheln je Reihe (34 %), damit aus vier nie 3 + 1 werden. */
+.kacheln {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(16rem, 34%), 1fr));
+  gap: 0.9rem;
+}
+
+.kachel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  padding: 1rem;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+  background: var(--app-bg);
+}
+
+.kachel-kopf {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.kachel h3,
+.kachel p {
+  margin: 0;
+}
+
+.kachel h3 {
+  font-size: 1.05rem;
+}
+
+.pi.kachel-symbol {
+  display: grid;
+  place-items: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 1.1rem;
+}
+
+.pi.kachel-symbol--gefahr {
+  background: color-mix(in srgb, var(--backup-danger) 14%, transparent);
+  color: var(--backup-danger);
+}
+
+.kachel-hinweis {
+  display: flex;
+  align-items: baseline;
   gap: 0.5rem;
   margin: 0;
-  font-size: 1rem;
+  color: var(--backup-warning);
 }
 
-.aktion p {
-  margin: 0;
-}
-
-.aktion .aktion-knopf {
-  justify-self: end;
-}
-
-.aktion--folgt {
-  opacity: 0.75;
+/* Optionen und Knopf stehen in allen Kacheln einer Reihe auf gleicher Höhe. */
+.kachel-fuss {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: auto;
+  padding-top: 0.3rem;
 }
 
 .karte {
@@ -368,9 +447,116 @@ textarea,
   white-space: nowrap;
 }
 
+/* Metadaten der ausgewählten Schemas über den Aktionen, als Ganzes anklickbar. */
+.schema-karte {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  width: 100%;
+  padding-block: 0.8rem;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.schema-karte:hover {
+  border-color: var(--accent);
+}
+
+.schema-karte:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.schema-karte-titel {
+  font-size: 1.05rem;
+}
+
+.lauf-text > .schema-werte {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.2rem;
+  white-space: normal;
+}
+
+.schema-spalten {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.5rem;
+}
+
+.schema-spalten dl {
+  align-content: start;
+}
+
+.schema-spalten dd {
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Statuskarte: laufende Sicherung und abgeschlossene Vorgänge, je einer als anklickbare Zeile. */
 .laeuft {
   display: grid;
+  gap: 0.6rem;
+}
+
+.laeuft-text,
+.lauf-text {
+  display: grid;
+  min-width: 0;
+}
+
+.laeufe {
+  display: grid;
   gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lauf {
+  --lauf-farbe: var(--backup-ok);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.8rem;
+  width: 100%;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--lauf-farbe) 40%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--lauf-farbe) 7%, var(--surface));
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lauf:hover {
+  border-color: var(--lauf-farbe);
+}
+
+.lauf:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.lauf--warnung {
+  --lauf-farbe: var(--backup-warning);
+}
+
+.lauf--fehler {
+  --lauf-farbe: var(--backup-danger);
+}
+
+.pi.lauf-symbol {
+  color: var(--lauf-farbe);
+  font-size: 1.3rem;
+}
+
+.lauf-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ergebnis dl {
@@ -392,15 +578,6 @@ textarea,
 .mono {
   font-family: ui-monospace, 'Cascadia Mono', monospace;
   font-size: 0.8rem;
-}
-
-.verlauf summary {
-  cursor: pointer;
-  margin-bottom: 0.5rem;
-}
-
-.ok {
-  color: var(--backup-ok);
 }
 
 .fehlt {
@@ -427,10 +604,73 @@ textarea,
   gap: 1.1rem;
 }
 
+.wege {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.weg {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.weg label {
+  display: grid;
+  gap: 0.1rem;
+  cursor: pointer;
+}
+
+.dateizeile {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.dateizeile .p-button {
+  flex-shrink: 0;
+}
+
+/* Der Rahmen einer Meldung am Anfang liegt außen und würde vom Dialog abgeschnitten. */
+form.restore {
+  padding-top: 1px;
+}
+
+.restore > p {
+  margin: 0;
+}
+
 .einstellung,
 .restore-abschnitt {
   display: grid;
   gap: 0.6rem;
+}
+
+/* Einstellungen zweispaltig: MariaDB und SVWS-Server nebeneinander, Ordner und Programme über die volle Breite. */
+.einstellungen {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.einstellung {
+  align-content: start;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--app-border);
+  border-radius: 8px;
+}
+
+.einstellung--breit {
+  grid-column: 1 / -1;
+}
+
+.einstellung h4 {
+  margin: 0.4rem 0 0;
+  font-size: 1em;
+}
+
+.adresse-port {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem;
+  gap: 0.8rem;
 }
 
 .einstellung h3,
@@ -477,15 +717,6 @@ textarea,
 
 .ergebnis p {
   margin: 0.25rem 0 0;
-}
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
 }
 
 /* Grid-Kinder dürfen schmaler werden als ihr Inhalt (Schemaliste in der schmalen Spalte). */

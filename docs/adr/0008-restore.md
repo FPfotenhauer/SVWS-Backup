@@ -32,7 +32,7 @@ vorhandenes Schema unberührt liegen – das Ergebnis wäre ein Mischstand.
   | `POST /db/{schema}/import/sqlite` | SVWS-Admin des Schemas bzw. Kompetenz „SQLite-Import“ | Leert das **vorhandene** Schema und importiert hinein |
 
   Beide erwarten `multipart/form-data` mit dem Teil `database` (SQLite-Datei oder ZIP, erkannt an den
-  Magic-Bytes). Der Root-Endpunkt braucht zusätzlich die Teile `schemaUsername` und `schemaUserPassword` für den
+  Magic-Bytes; ZIP erst nach Version 1.5.1, daher entpackt die App es selbst). Der Root-Endpunkt braucht zusätzlich die Teile `schemaUsername` und `schemaUserPassword` für den
   Datenbankbenutzer des neuen Schemas. Antwort: JSON (`OperationResponse`) mit dem Log; 200 bei Erfolg, 500
   mit Log bei Fehlschlag, 400 bei reserviertem Schemanamen, 403 ohne Berechtigung.
 * **Wahl des Endpunkts:** SVWS-Backup nutzt den **Root-Endpunkt** (`/api/schema/root/import/sqlite/{schema}`).
@@ -64,18 +64,16 @@ vorhandenes Schema unberührt liegen – das Ergebnis wäre ein Mischstand.
   Dateien ohne diese Zeile (abgebrochene Dumps, [ADR 0005](0005-ablage-und-dateien.md)) werden abgelehnt;
   eine Ausnahme gibt es nicht.
 * Bei SQLite-Sicherungen übernimmt der Server den Import; die App zeigt dessen Log an (Antwort
-  `OperationResponse`), auch bei Fehlschlag. Wie der Server mit Sicherungen älterer Schemaversionen umgeht, ist
-  nicht geprüft.
-* Die Server- und Schemaversion ist nicht prüfbar, bevor sie importiert ist. Die App zeigt deshalb nach dem
-  Restore die Schemaversion an (falls auslesbar) und weist darauf hin, den SVWS-Server das Schema bei Bedarf
-  aktualisieren zu lassen.
+  `OperationResponse`), auch bei Fehlschlag.
+* Die App zeigt vor dem Einspielen die Revision der Sicherung und die des Servers und bietet danach das Anheben an
+  (siehe „Revision und gelöschte Schemas“).
 * **Abbruch und Fehler:** Bei einem Fehler mitten im Restore bleibt das Zielschema in unbekanntem Zustand. Die
   App sagt das deutlich, löscht ein **neu angelegtes** Schema auf Wunsch wieder und löscht ein
   **ersetztes** Schema nie von selbst (die Sicherheitssicherung ist der Rückweg).
 * Systemschemas (`mysql`, `information_schema`, `performance_schema`, `sys`) sind als Ziel gesperrt.
 * Ein laufender SVWS-Server auf dem Zielschema wird nicht erkannt. Die App warnt beim Überschreiben, dass der
   Server vorher zu stoppen oder das Schema ihm zu entziehen ist.
-* Je Restore wird eine Zeile in den Verlauf geschrieben (Quelle, Ziel, Ergebnis, ohne Zugangsdaten).
+* Je Restore wird eine Zeile in die Statuskarte geschrieben (Quelle, Ziel, Ergebnis, ohne Zugangsdaten).
 
 ## Begründung
 
@@ -158,7 +156,41 @@ vorhandenes Schema unberührt liegen – das Ergebnis wäre ein Mischstand.
 * **Geprüft:** 21 Tests gegen einen lokalen Testserver (multipart-Aufbau und `Content-Length`, Bestätigungen,
   Sicherheitssicherung, Fehlerstatus, Kennwörter in Meldungen, Abbruch, Zeitablauf).
 
+## Revision und gelöschte Schemas
+
+* **Gelöschte Schemas** (`GeloeschteDialog.vue`): Schemas mit Sicherungen im Sicherungsordner, die nicht in der
+  vollständigen Schemaliste stehen (auch ausgeblendete zählen als vorhanden). Der Restore-Dialog öffnet sich mit der
+  neuesten Sicherung, dem Ziel „neues Schema“ und dem ursprünglichen Namen. Sicherungen von einem anderen Datenbankserver
+  werden angeboten, aber gekennzeichnet.
+* **Revision der Sicherung:** gelesen aus der Datei (`Schema_Status` im SQL-Dump bzw. in der SQLite-Datei per
+  `node:sqlite`), sonst aus den Metadaten ([ADR 0012](0012-ablage-je-schema-und-metadaten.md)); ein ZIP wird dafür entpackt ([ADR 0013](0013-schemas-anlegen-und-loeschen.md)).
+  **Revision des Servers:** `GET /status/db/revision`, ohne Zugangsdaten.
+* **SQL-Dump:** Nach dem Einspielen liest die App die Revision aus dem Schema. Ist sie kleiner als die des Servers, fragt
+  sie, ob angehoben werden soll, und ruft erst nach Zustimmung `POST /api/schema/update/{schema}` auf (Basic Auth mit dem
+  MariaDB-Benutzer). Der Hauptprozess lässt das nur für Schemas zu, die in dieser Sitzung wiederhergestellt wurden. Als
+  gelungen gilt es erst, wenn die Revision im Schema danach höher ist.
+* **SQLite:** `importSQLite2Schema` ruft den Import mit `maxUpdateRevision = -1` auf, der Server hebt also **immer** auf die
+  neueste Revision an. Die App sagt das vor dem Start. Ist die Sicherung neuer als der Server, wird sie gesperrt, weil er
+  das Schema nur mit den ihm bekannten Tabellen anlegt.
+* **Herkunft und Prüfung:** Verhalten der Endpunkte aus dem Quelltext des SVWS-Servers (Stand 23.12.2026). Dump, Löschen,
+  Restore, Lesen der Revision, Anheben (78 auf 80) und Einrichten sind mit SVWS-Server 1.5.1 und MariaDB 11.4 in
+  Wegwerf-Containern geprüft, mit leeren Schemas ohne Schuldaten.
+
+## Einrichten am SVWS-Server
+
+* **Anlass:** Steht das wiederhergestellte Schema laut `GET /api/schema/liste/svws` nicht in der Serverkonfiguration, fragt
+  die App, ob es eingerichtet werden soll, nach der Frage zum Anheben. Ist das Anheben gescheitert, stellt sie die Frage nicht
+  von selbst. Ist der Stand nicht feststellbar (keine root-Rechte, kein Server), fragt sie nicht.
+* **Aufruf:** `POST /api/schema/root/import/existing/{schema}` mit Benutzername und Kennwort als JSON. Der Server legt einen
+  unbekannten Datenbankbenutzer an und gibt ihm alle Rechte auf das Schema; das Kennwort eines vorhandenen ändert er nicht.
+* **Vorabprüfung:** Der Server vergibt die Rechte, bevor er sich mit dem Kennwort anmeldet. Ein Tippfehler würde also Rechte
+  hinterlassen. Deshalb prüft die App vorher mit `/api/schema/root/user/{user}/exists` und `/api/schema/root/user/checkpwd`.
+* **Grenzen:** Der Hauptprozess lässt das nur für Schemas zu, die in dieser Sitzung wiederhergestellt wurden. `root` ist als
+  Schema-Benutzer gesperrt. Das Kennwort wird nach dem Absenden aus dem Dialog gelöscht und aus Fehlermeldungen entfernt.
+
 ## Offene Punkte
+
+* Verhalten nach einem Fehler mitten im Anheben an einer echten Serverinstanz prüfen, ebenso das Anheben großer Schemas.
 
 * Rechte für den Restore: `CREATE`, `DROP`, `ALTER`, `INSERT` usw. auf dem Zielschema; fehlende Rechte werden beim
   Ausführen gemeldet (kein `SHOW GRANTS`-Vorab-Check).

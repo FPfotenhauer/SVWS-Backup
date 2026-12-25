@@ -11,6 +11,7 @@ Wählen Sie rechts **Wiederherstellen …**. Der Dialog führt in drei Schritten
 
 Die Tabelle zeigt alle Sicherungen aus dem Sicherungsordner mit **Schema, Zeitpunkt, Revision, Benutzer, Format und Größe**,
 die neuesten zuerst. Mit **Andere Datei …** wählen Sie eine Sicherung von woanders, etwa von einem anderen Server.
+Ein ZIP-Archiv darf eine SQLite-Sicherung oder einen SQL-Dump enthalten.
 
 Das Programm prüft die Datei, bevor etwas verändert wird:
 
@@ -50,9 +51,54 @@ Das Kennwort wird nach dem Vorgang aus dem Dialog gelöscht.
 > Der SVWS-Server ersetzt ein vorhandenes Schema beim SQLite-Import ohne eigene Rückfrage.
 > Die Bestätigung durch Eintippen des Namens und die Sicherheitssicherung übernimmt dieses Programm.
 
+## Ein gelöschtes Schema wiederherstellen
+
+Steht ein Schema nicht mehr in der Datenbank, gibt es aber noch Sicherungen davon, erscheint es unter
+**Gelöschtes Schema …** (Kachel *Wiederherstellen*). Die Zahl am Knopf zeigt, wie viele es sind.
+
+1. Wählen Sie das Schema mit **Wiederherstellen …** aus.
+2. Vorgewählt sind die neueste Sicherung und der ursprüngliche Name. Beides können Sie noch ändern.
+3. Starten Sie mit **Wiederherstellen**.
+
+Kennt der SVWS-Server das Schema danach nicht mehr, bietet das Programm an, es dort einzurichten (siehe unten).
+
+## Revision des Schemas
+
+Vor dem Start zeigt der Dialog die **Revision der Sicherung** und die des **SVWS-Servers**.
+
+| Sicherung | Was geschieht |
+|---|---|
+| **SQL-Dump**, älter als der Server | Das Schema kommt in seiner alten Revision zurück. Danach **fragt das Programm**, ob es auf die aktuelle Revision angehoben werden soll. |
+| **SQLite**, älter als der Server | Der SVWS-Server hebt das Schema beim Einspielen **immer selbst** an, eine Rückfrage ist nicht möglich. |
+| **SQL-Dump**, neuer als der Server | Einspielen ist möglich, der Server kann das Schema aber erst nach einem Update nutzen. |
+| **SQLite**, neuer als der Server | Wird nicht eingespielt. Aktualisieren Sie zuerst den SVWS-Server. |
+
+Das Anheben übernimmt der SVWS-Server. Es lässt sich **nicht rückgängig machen** und nicht abbrechen, die Sicherungsdatei
+bleibt aber unverändert. Mit **Nicht anheben** bleibt das Schema, wie es ist. Bis zum Abmelden können Sie es über die
+Meldung im Bereich **Status** nachholen. Ohne erreichbaren SVWS-Server entfällt die Rückfrage.
+
+## Am SVWS-Server einrichten
+
+Benutzer können sich erst anmelden, wenn das Schema in der Konfiguration des SVWS-Servers steht. Fehlt es dort nach dem
+Einspielen eines SQL-Dumps, **fragt das Programm**, ob es eingerichtet werden soll, gegebenenfalls nach der Frage zur Revision.
+
+Geben Sie den **Datenbankbenutzer** an, mit dem der Server auf das Schema zugreifen soll (nicht `root`), und sein **Kennwort**:
+
+- **Den Benutzer gibt es schon:** Geben Sie sein bisheriges Kennwort an. Stimmt es nicht, wird nichts verändert.
+- **Den Benutzer gibt es noch nicht:** Er wird mit diesem Kennwort angelegt.
+
+Der Benutzer erhält alle Rechte auf das Schema. Der SVWS-Server speichert Benutzername und Kennwort in seiner
+Konfiguration, dieses Programm speichert das Kennwort nicht.
+
+Mit **Nicht einrichten** überspringen Sie den Schritt. Bis zum Abmelden können Sie ihn über die Meldung im Bereich
+**Status** nachholen, später im AdminClient. Sie müssen mit MariaDB-Administratorrechten (root) angemeldet sein. Ohne diese
+Rechte kann das Programm den Stand nicht feststellen und fragt nicht.
+
 ## Ergebnis und Fehler
 
-- Der Dialog zeigt die **Phase** (Prüfen, Sichern, Einspielen, …) und am Ende Erfolg oder Fehler.
+- Der Dialog zeigt die **Phase** (Prüfen, Sichern, Einspielen, …).
+- Bei **Erfolg** schließt er sich, das Ergebnis steht unter den Aktionen im Bereich **Status**. Ein Klick darauf zeigt die Einzelheiten.
+- Bei einem **Fehler** bleibt er offen und zeigt die Ursache.
 - Ein **neu angelegtes**, aber misslungenes Schema können Sie über **Neu angelegtes Schema löschen** wieder entfernen.
   Das geht nur für Schemas, die in dieser Sitzung angelegt wurden.
 - Beim SQLite-Import gilt: Bricht der Vorgang nach vollständigem Upload ab, kann das Schema

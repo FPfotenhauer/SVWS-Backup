@@ -62,6 +62,27 @@ describe('Dump nennt das Quellschema ausdrücklich', () => {
   });
 });
 
+describe('Revision im Dump', () => {
+  let ordner: string;
+  beforeEach(() => (ordner = fs.mkdtempSync(path.join(os.tmpdir(), 'svws-backup-test-rev-'))));
+  afterEach(() => fs.rmSync(ordner, { recursive: true, force: true }));
+  const ENDE = '-- Dump completed\n';
+  it.each([
+    ['eine Zeile', 'INSERT INTO `Schema_Status` VALUES (90,0);\n', 90],
+    ['Werte in der Folgezeile', 'INSERT INTO `Schema_Status` VALUES\n(91,0);\n', 91],
+    ['mit Spaltennamen', 'INSERT INTO `Schema_Status` (`Revision`, `IsTainted`) VALUES (92,1);\n', 92],
+    ['andere Tabelle', 'INSERT INTO `Schema_Status_Alt` VALUES (5,0);\n', null],
+    ['leer', '', null],
+  ])('%s', async (_n, zeile, erwartet) => {
+    const p = path.join(ordner, 'a.sql');
+    // Vorlauf in mehreren Längen, damit die Zeile auch auf eine Blockgrenze (64 KiB) fällt.
+    for (const rand of [0, 65536 - KOPF.length - 20, 65536 - KOPF.length - 45]) {
+      fs.writeFileSync(p, `${KOPF}${rand > 0 ? `-- ${'x'.repeat(rand - 4)}\n` : ''}${zeile}INSERT INTO \`t\` VALUES (7,0);\n${ENDE}`);
+      expect((await pruefeDatei(p)).daten.revision).toBe(erwartet);
+    }
+  });
+});
+
 describe('Hilfsfunktionen', () => {
   it.each([
     ['svws_schule_2026-12-25_090507.sql.gz', 'svws_schule'],
@@ -103,7 +124,7 @@ describe('Dateien', () => {
     const a = await pruefeDatei(schreibe('a.sql', DUMP));
     expect(a).toEqual({
       ok: true,
-      daten: { pfad: path.join(ordner, 'a.sql'), bytes: Buffer.byteLength(DUMP), komprimiert: false, quellschema: null, qualifiziertFuer: null },
+      daten: { pfad: path.join(ordner, 'a.sql'), bytes: Buffer.byteLength(DUMP), komprimiert: false, quellschema: null, qualifiziertFuer: null, revision: null },
     });
     const b = await pruefeDatei(schreibe('b.sql.gz', zlib.gzipSync(DUMP)));
     expect(b.ok).toBe(true);

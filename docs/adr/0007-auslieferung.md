@@ -21,6 +21,13 @@ Kindprozesse, Dateisystem und das MariaDB-Protokoll und kann deshalb nicht im Br
   ([ADR 0009](0009-design-system.md)) und mit eigenem Motiv (Datenbank mit Haken).
 * Artefakte: `SVWS-Backup-Setup-<version>.exe`, `SVWS-Backup-<version>.AppImage`; Release über GitHub wie bei
   den anderen Tools (`npm run release`).
+* **Signatur:** Steckt beim Bauen des Releases ein SafeNet-eToken, wird der Windows-Installer signiert, sonst
+  entsteht er mit einem deutlichen Hinweis unsigniert. Das Signieren übernimmt `winsign` aus dem Repository
+  `svws-sign-linux` (jsign, Zeitstempel, Prüfung); `scripts/signieren.mjs` erkennt nur den Token und ruft es auf.
+  Schlägt das Signieren fehl, bricht das Release ab. Signiert wird nur der Installer, nicht die installierte
+  `SVWS Backup.exe` und nicht das Deinstallationsprogramm.
+* Keine Auto-Update-Metadaten (`"publish": null`): Es gibt keine Update-Funktion, und die Prüfsummen darin wären
+  nach dem Signieren falsch.
 * **Keine Web-App-Variante** und kein ZIP für `/app/`. Die Aufnahme in die Kachelübersicht der SVWS-Tools
   geschieht als Verweis auf den Download, nicht als eingebettete Web-App (Eintrag in `tools.json` im Repository
   der SVWS-Tools, noch zu klären).

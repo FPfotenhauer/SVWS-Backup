@@ -10,6 +10,8 @@ import { useSitzungStore } from '@/stores/sitzung';
 import { useRestoreStore } from '@/stores/restore';
 import { useSicherungStore } from '@/stores/sicherung';
 import AktionenPanel from '@/components/AktionenPanel.vue';
+import SchemaKarte from '@/components/SchemaKarte.vue';
+import StatusKarte from '@/components/StatusKarte.vue';
 import { formatBytes } from '@/utils/format';
 import type { SchemaEintrag } from '@/types/bridge';
 
@@ -45,6 +47,7 @@ const ausgewaehlteNamen = computed(() => auswahl.value.map((s) => s.name));
 async function abmelden(): Promise<void> {
   sicherung.zuruecksetzen();
   restore.schliessen();
+  restore.rueckfragenVerwerfen();
   await sitzung.abmelden();
 }
 </script>
@@ -102,7 +105,7 @@ async function abmelden(): Promise<void> {
         size="small"
         striped-rows
         scrollable
-        scroll-height="calc(100vh - 13rem)"
+        scroll-height="calc(100vh - 17rem)"
       >
         <template #empty>
           <template v-if="sitzung.filterAktiv && sitzung.schemata.length > 0">
@@ -131,6 +134,10 @@ async function abmelden(): Promise<void> {
       </DataTable>
     </section>
 
-    <AktionenPanel :auswahl="ausgewaehlteNamen" />
+    <aside class="seitenspalte">
+      <SchemaKarte :auswahl="ausgewaehlteNamen" />
+      <AktionenPanel :auswahl="ausgewaehlteNamen" />
+      <StatusKarte />
+    </aside>
   </div>
 </template>

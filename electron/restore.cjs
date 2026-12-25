@@ -24,6 +24,7 @@ const { spawn: echterSpawn } = require('node:child_process');
 const { erzeugeOptionsdatei } = require('./optionsdatei.cjs');
 const { istErlaubtesZielschema } = require('./verbindung.cjs');
 const { istVollstaendig } = require('./dump.cjs');
+const zip = require('./zip.cjs');
 
 const ENDE_BYTES = 4096;
 const STDERR_MAX = 8192;
@@ -38,6 +39,8 @@ const fehler = (text, extra = {}) => ({ ok: false, fehler: text, ...extra });
 
 /** Längste Zeile, die für die Suche zusammengesetzt wird (längere sind Daten, keine Definitionen). */
 const ZEILE_MAX = 256 * 1024;
+/** Die `INSERT`-Zeile von `Schema_Status` ist kurz; längere Zeilen gehören zu anderen Tabellen. */
+const STATUS_ZEILE_MAX = 300;
 
 /**
  * Sucht im SQL-Text nach Definitionen (Trigger, Routinen, Ansichten …), die das Quellschema ausdrücklich nennen
@@ -48,6 +51,9 @@ const ZEILE_MAX = 256 * 1024;
  * Speicher zu halten.
  */
 function erzeugeSchemaSuche() {
+  /** Revision des SVWS-Schemas: erster Wert der einzigen Zeile von `Schema_Status`. */
+  let revision = null;
+  let statusZeile = false;
   let rest = '';
   let ueberspringen = false;
   let zeilenNr = 0;
@@ -80,19 +86,45 @@ function erzeugeSchemaSuche() {
           ueberspringen = false;
           continue;
         }
+        // Neuere Versionen von mariadb-dump setzen die Werte in die Zeile nach `VALUES`.
+        const status = statusZeile || /^INSERT INTO `?Schema_Status`?[ (]/i.test(z);
+        if (status) {
+          const wert = (statusZeile ? /^\s*\((\d+)/ : /VALUES\s*\((\d+)/i).exec(z);
+          if (wert && revision === null) revision = Number(wert[1]);
+          statusZeile = !statusZeile && !wert && /VALUES\s*$/i.test(z);
+          continue;
+        }
         if (z.startsWith('INSERT INTO') || z.startsWith('REPLACE INTO')) continue;
         zeile(z);
       }
-      if (rest.startsWith('INSERT INTO') || rest.startsWith('REPLACE INTO') || rest.length > ZEILE_MAX) {
+      // Kurze Anfänge aufheben: Erst mit dem Tabellennamen steht fest, ob es die Zeile mit der Revision ist.
+      if (((rest.startsWith('INSERT INTO') || rest.startsWith('REPLACE INTO')) && rest.length > STATUS_ZEILE_MAX) || rest.length > ZEILE_MAX) {
         ueberspringen = true;
         rest = '';
       }
     },
     ergebnis() {
-      if (rest !== '' && !ueberspringen) zeile(rest);
-      return { quellschema: quelle, qualifiziertFuer: treffer ? quelle : null };
+      if (rest !== '' && !ueberspringen && !/^(INSERT|REPLACE) INTO/.test(rest)) zeile(rest);
+      return { quellschema: quelle, qualifiziertFuer: treffer ? quelle : null, revision };
     },
   };
+}
+
+/**
+ * Öffnet eine SQL-Sicherung (`.sql`, `.sql.gz` oder ein ZIP mit einer davon): Strom der gespeicherten Bytes, deren
+ * Anzahl und die Stufen zum Entpacken.
+ */
+async function oeffneQuelle(pfad) {
+  if (/\.zip$/i.test(pfad)) {
+    const r = await zip.findeSicherung(pfad);
+    if (!r.ok) return r;
+    if (r.daten.art !== 'sql') return fehler('Das ZIP-Archiv enthält eine SQLite-Sicherung und keinen SQL-Dump.');
+    const { strom, stufen } = await zip.oeffneEintrag(pfad, r.daten.eintrag);
+    if (/\.gz$/i.test(r.daten.eintrag.name)) stufen.push(zlib.createGunzip());
+    return { ok: true, daten: { strom, stufen, bytes: r.daten.eintrag.gepackt } };
+  }
+  const { size } = await fsp.stat(pfad);
+  return { ok: true, daten: { strom: fs.createReadStream(pfad), stufen: /\.gz$/i.test(pfad) ? [zlib.createGunzip()] : [], bytes: size } };
 }
 
 /**
@@ -109,8 +141,9 @@ async function pruefeDatei(pfad) {
     return fehler('Die Datei wurde nicht gefunden.');
   }
   if (!stat.isFile()) return fehler('Das ist keine Datei.');
-  if (!istSicherungsdatei(pfad)) return fehler('Es werden nur .sql- und .sql.gz-Dateien unterstützt.');
-  const komprimiert = /\.gz$/i.test(pfad);
+  const istZip = /\.zip$/i.test(pfad);
+  if (!istSicherungsdatei(pfad) && !istZip) return fehler('Es werden nur .sql- und .sql.gz-Dateien sowie ZIP-Archive damit unterstützt.');
+  const komprimiert = istZip || /\.gz$/i.test(pfad);
 
   let ende = Buffer.alloc(0);
   const suche = erzeugeSchemaSuche();
@@ -121,8 +154,12 @@ async function pruefeDatei(pfad) {
       weiter();
     },
   });
+  let bytes;
   try {
-    await pipeline(fs.createReadStream(pfad), ...(komprimiert ? [zlib.createGunzip()] : []), sammler);
+    const quelle = await oeffneQuelle(pfad);
+    if (!quelle.ok) return quelle;
+    bytes = quelle.daten.bytes;
+    await pipeline(quelle.daten.strom, ...quelle.daten.stufen, sammler);
   } catch (e) {
     return fehler(
       komprimiert && String(e.code ?? '').startsWith('Z_')
@@ -134,7 +171,7 @@ async function pruefeDatei(pfad) {
     return fehler('Die Datei ist unvollständig (Schlusszeile „-- Dump completed“ fehlt) und wird nicht eingespielt.');
   }
   const ergebnis = suche.ergebnis();
-  return { ok: true, daten: { pfad, bytes: stat.size, komprimiert, ...ergebnis } };
+  return { ok: true, daten: { pfad, bytes, komprimiert, ...ergebnis } };
 }
 
 /** Sicherungsdateien im Ordner (nicht rekursiv), neueste zuerst. */
@@ -250,7 +287,6 @@ function erzeugeRestoredienst({
         return fehler(`Diese Sicherung enthält Objekte (z. B. Trigger oder Routinen), die das Schema „${geprueft.daten.qualifiziertFuer}“ ausdrücklich nennen. Unter dem Namen „${schema}“ würden sie das Schema „${geprueft.daten.qualifiziertFuer}“ verändern. Bitte unter dem ursprünglichen Namen wiederherstellen.`);
       }
       const gesamt = geprueft.daten.bytes;
-      const komprimiert = geprueft.daten.komprimiert;
 
       const info = await verbindung.schemaInfo(schema);
       if (!info.ok) return fehler(info.fehler);
@@ -297,6 +333,8 @@ function erzeugeRestoredienst({
           weiter(null, chunk);
         },
       });
+      const quelldaten = await oeffneQuelle(geprueft.daten.pfad);
+      if (!quelldaten.ok) return fehler(quelldaten.fehler, { schemaUnvollstaendig: true, schema, neuAngelegt: art === 'neu', sicherung });
       melde('einspielen', { bytesGelesen: 0, bytesGesamt: gesamt });
 
       kind = spawn(
@@ -317,9 +355,7 @@ function erzeugeRestoredienst({
         kind.once('error', (e) => aufloesen({ startFehler: e }));
         kind.once('close', (code, signal) => aufloesen({ code, signal }));
       });
-      const quellstrom = fs.createReadStream(geprueft.daten.pfad);
-      const stufen = komprimiert ? [quellstrom, zaehler, zlib.createGunzip(), kind.stdin] : [quellstrom, zaehler, kind.stdin];
-      const streamEnde = pipeline(...stufen).then(
+      const streamEnde = pipeline(quelldaten.daten.strom, zaehler, ...quelldaten.daten.stufen, kind.stdin).then(
         () => null,
         (e) => {
           kind.kill();

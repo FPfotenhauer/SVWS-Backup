@@ -12,6 +12,8 @@ export const useSicherungenStore = defineStore('sicherungen', () => {
   const offen = ref(false);
   const liste = ref<SicherungsDatei[]>([]);
   const laedt = ref(false);
+  /** `true`, sobald der Sicherungsordner einmal gelesen wurde. */
+  const geladen = ref(false);
   const fehler = ref<string | null>(null);
   /** Nur Sicherungen dieses Schemas zeigen (`null`: alle). */
   const filterSchema = ref<string | null>(null);
@@ -35,6 +37,7 @@ export const useSicherungenStore = defineStore('sicherungen', () => {
     fehler.value = null;
     try {
       liste.value = await bruecke().restoreDateien();
+      geladen.value = true;
       if (filterSchema.value !== null && !schemas.value.includes(filterSchema.value)) filterSchema.value = null;
     } catch (e) {
       fehler.value = e instanceof Error ? e.message : String(e);
@@ -66,5 +69,5 @@ export const useSicherungenStore = defineStore('sicherungen', () => {
     await bruecke().sicherungAnzeigen(datei.pfad);
   }
 
-  return { offen, liste, laedt, fehler, filterSchema, schemas, gefiltert, gesamtBytes, laden, oeffnen, schliessen, loeschen, anzeigen };
+  return { offen, liste, laedt, geladen, fehler, filterSchema, schemas, gefiltert, gesamtBytes, laden, oeffnen, schliessen, loeschen, anzeigen };
 });

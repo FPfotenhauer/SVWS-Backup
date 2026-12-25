@@ -9,6 +9,7 @@ header_pages:
   - sichern.md
   - wiederherstellen.md
   - verwalten.md
+  - schemas.md
   - einstellungen.md
   - hilfe.md
 plugins:

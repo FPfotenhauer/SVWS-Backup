@@ -35,7 +35,9 @@ Sorgfalt von SVWS-Import ADR 0011 und ADR 0017 (root-Zugang).
 
 * Das Kennwort liegt **nur im Arbeitsspeicher des Hauptprozesses**, nie im Renderer, nie in Pinia, nie im
   `localStorage`. Der Hauptprozess hält genau eine Sitzung; der Renderer erhält nach der Anmeldung nur Host, Port, Benutzer und Serverversion, keine Zugangsdaten.
-* Gespeichert werden (`localStorage`) nur Host, Port, Benutzer und Server-URL – **kein Kennwort**.
+* Gespeichert werden nur Host, Port, Benutzer und Server-URL – **kein Kennwort**. Der Datenbankserver (Host und Port)
+  steht in den Einstellungen ([ADR 0011](0011-einstellungen-und-sicherungsordner.md)) und belegt die Anmeldemaske vor;
+  der Benutzer der letzten Anmeldung liegt im `localStorage`.
 * „Kennwort merken“ ist in Phase 1 **nicht** vorgesehen. Falls gewünscht, dann wie in SVWS-Foto ADR 0006:
   Electron `safeStorage`, nur mit echtem Schlüsselspeicher, gebunden an Host/Port/Benutzer.
 * Kennwörter erscheinen **nie** in Logs, Fehlermeldungen, Exportdateien oder IPC-Fehlern. Fehlertexte aus

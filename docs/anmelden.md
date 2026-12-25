@@ -14,6 +14,8 @@ Die Anmeldemaske **Anmeldung an der MariaDB** fragt vier Angaben ab:
 | **Benutzer** | MariaDB-Benutzer mit ausreichenden Rechten |
 | **Kennwort** | Kennwort dieses Benutzers |
 
+Host und Port sind aus den [Einstellungen](einstellungen.md) vorbelegt.
+
 Mit **Anmelden** wird die Verbindung aufgebaut und die Schemaliste geladen.
 
 ## Die Schemaliste
@@ -27,6 +29,10 @@ Links sehen Sie alle Schemas, die der Benutzer sehen darf.
 - Die Spalte **Revision** zeigt die Datenbank-Revision des Schemas. Markierungen wie
   *verdorben* oder *deaktiviert* stammen vom SVWS-Server.
 - **Aktualisieren** lädt die Liste neu.
+
+Sobald Sie ein Schema auswählen, zeigt eine **Karte über den Aktionen** seine Metadaten: Revision, Tabellen, Größe und
+letzte Sicherung. Bei mehreren Schemas fasst sie diese zusammen. Ein **Klick auf die Karte** zeigt die Einzelheiten je Schema.
+Als Sicherung zählen Dateien im Sicherungsordner; stammt eine laut Metadaten von einem anderen Datenbankserver, zählt sie nicht.
 
 Rechts erscheinen die **Aktionen** für die ausgewählten Schemas. Die Liste scrollt, das Aktionsfeld bleibt sichtbar.
 

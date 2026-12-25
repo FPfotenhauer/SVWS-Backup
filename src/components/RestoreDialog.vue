@@ -11,12 +11,12 @@ import Password from 'primevue/password';
 import ProgressBar from 'primevue/progressbar';
 import RadioButton from 'primevue/radiobutton';
 import Select from 'primevue/select';
+import { phasenProzent, phasenText } from '@/utils/phasen';
 import { useRestoreStore } from '@/stores/restore';
 import { useSicherungStore } from '@/stores/sicherung';
 import { useSitzungStore } from '@/stores/sitzung';
 import { formatBytes, formatDatumZeit, formatFormat } from '@/utils/format';
 import { zeitpunktVon } from '@/stores/sicherungen';
-import type { RestorePhase } from '@/types/bridge';
 
 const restore = useRestoreStore();
 const sicherung = useSicherungStore();
@@ -29,23 +29,17 @@ const sichtbar = computed({
   },
 });
 
-const PHASEN: Record<RestorePhase, string> = {
-  pruefen: 'Sicherung wird geprüft …',
-  sicherheitssicherung: 'Sicherheitssicherung des Zielschemas wird angelegt …',
-  vorbereiten: 'Zielschema wird vorbereitet …',
-  einspielen: 'Daten werden eingespielt …',
-  serverImport: 'Der SVWS-Server legt das Schema an und übernimmt die Daten …',
-};
-const phasenText = computed(() => {
-  const f = restore.fortschritt;
-  if (!f) return PHASEN.pruefen;
-  if (f.phase === 'einspielen' && restore.istSqlite) return 'Die Datei wird zum SVWS-Server hochgeladen …';
-  return PHASEN[f.phase];
-});
-const prozent = computed(() => {
-  const f = restore.fortschritt;
-  if (!f || (f.phase !== 'einspielen' && f.phase !== 'sicherheitssicherung') || !f.bytesGesamt) return null;
-  return Math.min(100, Math.round(((f.bytesGelesen ?? 0) / f.bytesGesamt) * 100));
+const phase = computed(() => phasenText(restore.fortschritt, restore.istSqlite));
+const prozent = computed(() => phasenProzent(restore.fortschritt));
+
+/** Was mit der Revision geschieht. Bei SQLite hebt der SVWS-Server beim Import immer selbst an (ADR 0008). */
+const revisionsText = computed(() => {
+  const { quellRevision: quelle, serverRevision: server, istSqlite } = restore;
+  const teile = [`Revision der Sicherung: ${quelle ?? 'nicht bekannt'}`, `SVWS-Server: ${server ?? 'nicht bekannt'}.`].join(', ');
+  if (quelle !== null && quelle === server) return `${teile} Das Schema ist damit aktuell.`;
+  if (istSqlite) return `${teile} Der SVWS-Server hebt SQLite-Sicherungen beim Einspielen automatisch auf seine Revision an. Soll die alte Revision erhalten bleiben, bitte einen SQL-Dump verwenden.`;
+  if (server === null) return `${teile} Ob das Schema angehoben werden muss, lässt sich ohne SVWS-Server nicht feststellen.`;
+  return `${teile} Das Schema wird in seiner Revision eingespielt. Ist sie älter als die des Servers, werden Sie danach gefragt, ob es angehoben werden soll.`;
 });
 
 /** Vorhandenes Schema ersetzen: Zielinformationen für die Bestätigung nachladen. */
@@ -81,34 +75,15 @@ async function neuesSchemaLoeschen(): Promise<void> {
   <Dialog
     v-model:visible="sichtbar"
     modal
-    header="Wiederherstellen"
+    :header="restore.geloeschtes ? `Gelöschtes Schema „${restore.geloeschtes}“ wiederherstellen` : 'Wiederherstellen'"
     :closable="!restore.laeuft"
     :close-on-escape="!restore.laeuft"
     :style="{ width: '50rem' }"
     :breakpoints="{ '960px': '94vw' }"
   >
-    <!-- Erfolg -->
-    <div v-if="restore.ergebnis" class="restore">
-      <Message severity="success" :closable="false">
-        <div class="ergebnis">
-          <strong>Wiederherstellung abgeschlossen</strong>
-          <dl>
-            <dt>Schema</dt>
-            <dd class="auswaehlbar">{{ restore.ergebnis.schema }}</dd>
-            <dt>Daten</dt>
-            <dd>{{ formatBytes(restore.ergebnis.bytes) }} (Sicherungsdatei), {{ Math.round(restore.ergebnis.dauerMs / 1000) }} s</dd>
-            <template v-if="restore.ergebnis.sicherung">
-              <dt>Vorheriger Stand</dt>
-              <dd class="auswaehlbar">{{ restore.ergebnis.sicherung }}</dd>
-            </template>
-          </dl>
-        </div>
-      </Message>
-    </div>
-
     <!-- Läuft -->
-    <div v-else-if="restore.laeuft" class="restore" role="status">
-      <p>{{ phasenText }}</p>
+    <div v-if="restore.laeuft" class="restore" role="status">
+      <p>{{ phase }}</p>
       <ProgressBar v-if="prozent !== null" :value="prozent" />
       <ProgressBar v-else mode="indeterminate" style="height: 0.6rem" />
       <p class="gedaempft">
@@ -149,7 +124,7 @@ async function neuesSchemaLoeschen(): Promise<void> {
           <span class="auswaehlbar">{{ sicherung.zielordner ?? '(noch nicht gewählt – siehe Einstellungen)' }}</span>
         </p>
         <DataTable
-          :value="restore.dateien"
+          :value="restore.angeboteneDateien"
           :selection="auswahlDatei"
           selection-mode="single"
           :meta-key-selection="false"
@@ -193,6 +168,13 @@ async function neuesSchemaLoeschen(): Promise<void> {
           Die Sicherung ist vollständig und kann eingespielt werden.
         </Message>
         <Message v-else-if="restore.pruefStatus === 'fehler'" severity="error" :closable="false">{{ restore.pruefFehler }}</Message>
+        <template v-if="restore.pruefStatus === 'ok'">
+          <Message v-if="restore.zuNeu && !restore.istSqlite" severity="warn" :closable="false">
+            Die Sicherung hat Revision {{ restore.quellRevision }}, der SVWS-Server kennt nur Revision
+            {{ restore.serverRevision }}. Einspielen ist möglich, der Server kann das Schema aber erst nach einem Update nutzen.
+          </Message>
+          <Message v-else-if="!restore.zuNeu" severity="info" :closable="false">{{ revisionsText }}</Message>
+        </template>
         <Message v-if="restore.voraussetzung" severity="warn" :closable="false">{{ restore.voraussetzung }}</Message>
         <Message v-else-if="restore.istSqlite && restore.pruefStatus === 'ok'" severity="info" :closable="false">
           Diese SQLite-Sicherung wird über die API des SVWS-Servers eingespielt ({{ sicherung.serverUrl }}). Der Server legt das
@@ -278,10 +260,7 @@ async function neuesSchemaLoeschen(): Promise<void> {
     </div>
 
     <template #footer>
-      <template v-if="restore.ergebnis">
-        <Button label="Schließen" icon="pi pi-check" @click="restore.schliessen()" />
-      </template>
-      <template v-else-if="restore.laeuft">
+      <template v-if="restore.laeuft">
         <Button label="Abbrechen" icon="pi pi-times" severity="danger" outlined @click="restore.abbrechen()" />
       </template>
       <template v-else>

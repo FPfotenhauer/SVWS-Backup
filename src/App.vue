@@ -10,6 +10,10 @@ import AnmeldungView from '@/views/AnmeldungView.vue';
 import SchemaListeView from '@/views/SchemaListeView.vue';
 import EinstellungenDialog from '@/components/EinstellungenDialog.vue';
 import RestoreDialog from '@/components/RestoreDialog.vue';
+import AnhebenDialog from '@/components/AnhebenDialog.vue';
+import EinrichtenDialog from '@/components/EinrichtenDialog.vue';
+import SchemaAnlegenDialog from '@/components/SchemaAnlegenDialog.vue';
+import SchemaLoeschenDialog from '@/components/SchemaLoeschenDialog.vue';
 import SicherungenDialog from '@/components/SicherungenDialog.vue';
 
 const umgebung = useUmgebungStore();
@@ -35,8 +39,11 @@ const clientFehlt = computed(() => !umgebung.dumpVerfuegbar || !umgebung.clientV
   <div class="huelle">
     <header class="kopfleiste">
       <div class="marke">
-        <i class="pi pi-database" aria-hidden="true" />
-        <span class="marke-name">SVWS Backup</span>
+        <i class="pi pi-database marke-symbol" aria-hidden="true" />
+        <div>
+          <h1 class="marke-name">SVWS Backup</h1>
+          <p class="gedaempft">Schemas sichern und wiederherstellen</p>
+        </div>
       </div>
       <div class="kopf-rechts">
         <span v-if="umgebung.info" class="version">Version {{ umgebung.info.version }}</span>
@@ -46,6 +53,7 @@ const clientFehlt = computed(() => !umgebung.dumpVerfuegbar || !umgebung.clientV
           severity="secondary"
           text
           rounded
+          size="large"
           aria-label="Einstellungen"
           v-tooltip.bottom="'Einstellungen'"
           @click="umgebung.einstellungenOffen = true"
@@ -55,6 +63,7 @@ const clientFehlt = computed(() => !umgebung.dumpVerfuegbar || !umgebung.clientV
           severity="secondary"
           text
           rounded
+          size="large"
           :aria-label="`Erscheinungsbild: ${themeText}`"
           v-tooltip.bottom="`Erscheinungsbild: ${themeText}`"
           @click="theme.wechseln()"
@@ -87,5 +96,9 @@ const clientFehlt = computed(() => !umgebung.dumpVerfuegbar || !umgebung.clientV
     <EinstellungenDialog v-if="umgebung.inElectron" />
     <RestoreDialog v-if="umgebung.inElectron" />
     <SicherungenDialog v-if="umgebung.inElectron" />
+    <AnhebenDialog v-if="umgebung.inElectron" />
+    <EinrichtenDialog v-if="umgebung.inElectron" />
+    <SchemaAnlegenDialog v-if="umgebung.inElectron" />
+    <SchemaLoeschenDialog v-if="umgebung.inElectron" />
   </div>
 </template>

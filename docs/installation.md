@@ -18,7 +18,7 @@ layout: page
 
 ## Programm starten
 
-- **Windows:** den Installer (`SVWS-Backup-<Version>.exe`) ausführen und das Programm aus dem Startmenü öffnen.
+- **Windows:** den Installer (`SVWS-Backup-Setup-<Version>.exe`) ausführen und das Programm aus dem Startmenü öffnen.
 - **Linux:** die Datei `SVWS-Backup-<Version>.AppImage` ausführbar machen und starten.
 
   ```bash

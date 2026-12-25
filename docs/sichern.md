@@ -6,7 +6,9 @@ layout: page
 # Sichern
 
 Wählen Sie links ein oder mehrere Schemas aus. Jedes Schema wird einzeln gesichert.
-Sie sehen den Fortschritt und danach unter **Ergebnis** je Schema, ob es geklappt hat.
+Unter den Aktionen sehen Sie im Bereich **Status** den Fortschritt und danach das Ergebnis, bei mehreren Schemas
+zusammengefasst (z. B. „3 von 4 Schemas gesichert“). Ein **Klick auf die Meldung** zeigt je Schema Datei, Größe,
+Dauer und Prüfsumme oder den Fehler. Die Meldungen bleiben bis zum Abmelden stehen.
 Laufende Sicherungen lassen sich abbrechen.
 
 ## SQL-Dump (MariaDB)
@@ -26,7 +28,7 @@ Erzeugt eine vollständige SQL-Datei mit Tabellen, Daten, Sichten, Triggern, Pro
 Lädt eine SQLite-Sicherung vom SVWS-Server herunter. Das Programm braucht dafür die
 **Adresse des SVWS-Servers** in den [Einstellungen](einstellungen.md). Angemeldet wird dabei mit Ihrem MariaDB-Benutzer.
 
-- **Als ZIP-Archiv speichern** erzeugt statt `.sqlite` eine `.zip`. Beide Formen kann der Server wieder einlesen.
+- **Als ZIP-Archiv speichern** erzeugt statt `.sqlite` eine `.zip`. Beide Formen lassen sich wieder einspielen.
 - Die **Revision** der Datenbank wird mit abgelegt.
 
 ## Wo liegen die Sicherungen?

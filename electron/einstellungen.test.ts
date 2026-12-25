@@ -53,4 +53,13 @@ describe('Einstellungen', () => {
     e.setzeDatenbankTls({ modus: 'quatsch', zertifikatVertrauen: 'ja' });
     expect(e.datenbankTls()).toEqual({ modus: 'auto', zertifikatVertrauen: false });
   });
+
+  it('merkt sich Host und Port der MariaDB, ohne andere Einstellungen zu verlieren', () => {
+    const e = erzeugeEinstellungen(datei);
+    expect(e.datenbankServer()).toBeNull();
+    e.setzeZielordner('/gewaehlt');
+    e.setzeDatenbankServer({ host: 'db.example.de', port: 3307 });
+    expect(erzeugeEinstellungen(datei).datenbankServer()).toEqual({ host: 'db.example.de', port: 3307 });
+    expect(e.zielordner()).toBe('/gewaehlt');
+  });
 });

@@ -15,6 +15,7 @@ layout: page
 | **„Prüfsumme weicht ab“** | Die Sicherungsdatei wurde verändert oder beschädigt. Nicht verwenden, eine andere Sicherung wählen. |
 | **Dump lässt sich nur unter dem alten Namen einspielen** | Er enthält Verweise auf das Quellschema, siehe [Wiederherstellen](wiederherstellen.md). |
 | **SQLite-Import: Schema unvollständig** | Der Vorgang brach nach dem Upload ab. Erneut einspielen oder die Sicherheitssicherung nehmen. |
+| **Ein Schema wurde gelöscht** | Kachel *Wiederherstellen*, **Gelöschtes Schema …**, siehe [Wiederherstellen](wiederherstellen.md). |
 | **Kein Platz im Sicherungsordner** | Alte Sicherungen löschen oder anderen Ordner wählen. |
 
 ## Gut zu wissen

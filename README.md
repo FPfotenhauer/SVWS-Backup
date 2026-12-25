@@ -30,10 +30,26 @@ npm run electron:build       # AppImage (Linux) bzw. Installer des aktuellen Sys
 npm run electron:build:win   # Windows-Installer (NSIS)
 ```
 
+## Release erstellen
+
+```bash
+npm run release              # patch: 0.1.0 → 0.1.1
+npm run release minor        # minor: 0.1.0 → 0.2.0
+npm run release major        # major: 0.1.0 → 1.0.0
+```
+
+Voraussetzungen: alles committet, Branch mit Upstream auf GitHub, `gh auth login` ausgeführt, Build unter Linux.
+
+Der Ablauf erhöht die Version (Commit und Tag), führt die Tests aus, baut AppImage und Windows-Installer nach `release/`, signiert den Installer, pusht Commit und Tag und legt einen Release-**Entwurf** auf GitHub an. Release-Notes eintragen und veröffentlichen geschieht dort von Hand. Schlägt etwas vor dem Push fehl, wird die Versionserhöhung zurückgenommen.
+
+**Signatur:** Steckt ein SafeNet-eToken, wird die PIN nach dem Bauen verdeckt abgefragt und der Installer signiert. Ohne Token entsteht er unsigniert, mit einer Warnung schon am Anfang. Falsche PIN: Das Release bricht ab, nichts wird gepusht. Nötig ist `winsign` aus dem Repository `svws-sign-linux` (im `PATH`, in `~/.local/bin` oder als Nachbarordner; abweichender Pfad über `SVWS_SIGN_SCRIPT`). Bei mehreren Zertifikaten auf dem Token hilft `CERT_SUBJECT`.
+
+Einzelne Schritte: `npm run release:build` (testen, bauen, signieren), `npm run release:sign` (nur signieren), `npm run release:github` (nur den Entwurf anlegen).
+
 ## Bedienung
 
 - **Zahnrad** oben rechts: Einstellungen, dort wird der **Sicherungsordner** für die ganze App gewählt.
-- Nach der Anmeldung Schemas links auswählen; rechts stehen die Aktionen: SQL-Dump, SQLite-Backup über die API des SVWS-Servers (Adresse in den Einstellungen), Wiederherstellen (SQL-Dump über `mariadb`, SQLite-Sicherung über die API des SVWS-Servers).
+- Nach der Anmeldung Schemas links auswählen; rechts stehen die Aktionen: SQL-Dump, SQLite-Backup über die API des SVWS-Servers (Adresse in den Einstellungen), Wiederherstellen (SQL-Dump über `mariadb`, SQLite-Sicherung über die API des SVWS-Servers), neues Schema anlegen und Schema löschen ([ADR 0013](docs/adr/0013-schemas-anlegen-und-loeschen.md)).
 - Ablage: `<Sicherungsordner>/<Schema>/<Schema>_<Datum>_<Zeit>.<Endung>` mit Metadaten in `….meta.json` (Zeitstempel, Revision, Benutzer, Prüfsumme); „Sicherungen verwalten …“ zeigt, stellt wieder her und löscht ([ADR 0012](docs/adr/0012-ablage-je-schema-und-metadaten.md)).
 - **Entwicklung:** `SVWS_BACKUP_PATH` in der `.env` setzt den Sicherungsordner vor (Vorlage: `.env.example`);
   ein in den Einstellungen gewählter Ordner hat Vorrang ([ADR 0011](docs/adr/0011-einstellungen-und-sicherungsordner.md)).
