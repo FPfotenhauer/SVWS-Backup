@@ -26,6 +26,34 @@ layout: page
   ./SVWS-Backup-*.AppImage
   ```
 
+### Symbol in der Taskleiste (Linux)
+
+Ein AppImage bringt kein Startmenü-Symbol mit. Unter Ubuntu (Wayland) zeigt die Taskleiste das Programmsymbol nur, wenn es einen
+Starter gibt, dessen Dateiname **`svws-backup.desktop`** lautet. Am einfachsten legen Sie ihn selbst an (Pfade anpassen):
+
+```bash
+mkdir -p ~/Anwendungen ~/.local/share/applications ~/.local/share/icons
+mv SVWS-Backup-*.AppImage ~/Anwendungen/SVWS-Backup.AppImage
+# Symbol aus dem AppImage holen
+cd ~/Anwendungen && ./SVWS-Backup.AppImage --appimage-extract 'usr/share/icons/hicolor/256x256/apps/svws-backup.png'
+mv squashfs-root/usr/share/icons/hicolor/256x256/apps/svws-backup.png ~/.local/share/icons/ && rm -r squashfs-root
+
+cat > ~/.local/share/applications/svws-backup.desktop <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=SVWS Backup
+Exec=$HOME/Anwendungen/SVWS-Backup.AppImage --no-sandbox
+Icon=$HOME/.local/share/icons/svws-backup.png
+StartupWMClass=svws-backup
+Categories=Utility;
+Terminal=false
+DESKTOP
+```
+
+Danach erscheint „SVWS Backup“ in der Anwendungsübersicht; ein Rechtsklick darauf bietet **Zu Favoriten hinzufügen**. Alternativ
+richten Programme wie *AppImageLauncher* oder *Gear Lever* den Starter automatisch ein. Dateiname und `StartupWMClass` müssen zum
+Programm passen: Ab der Version, die `desktopName` setzt, ist es `svws-backup`; ältere Versionen melden sich als `SVWS Backup`.
+
 Zum Selbstbauen aus dem Quelltext siehe die [README](https://github.com/FPfotenhauer/SVWS-Backup#readme).
 
 ## Erster Start

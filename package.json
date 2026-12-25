@@ -5,6 +5,7 @@
   "type": "module",
   "description": "Sicherung und Wiederherstellung von SVWS-Schemas (MariaDB-Dump, SQLite über die SVWS-API)",
   "main": "electron/main.cjs",
+  "desktopName": "svws-backup.desktop",
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
@@ -37,6 +38,7 @@
     ],
     "linux": {
       "target": "AppImage",
+      "syncDesktopName": true,
       "icon": "build/icon.png"
     },
     "win": {
