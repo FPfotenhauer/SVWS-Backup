@@ -1,6 +1,6 @@
 {
   "name": "svws-backup",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "description": "Sicherung und Wiederherstellung von SVWS-Schemas (MariaDB-Dump, SQLite über die SVWS-API)",
