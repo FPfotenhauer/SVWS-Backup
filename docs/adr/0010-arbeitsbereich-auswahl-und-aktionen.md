@@ -23,7 +23,8 @@ SQLite-Backup (ADR 0006) kommen weitere Aktionen hinzu, die zu einer Auswahl pas
 * **Aktionsbereich** (`AktionenPanel.vue`):
   * zeigt die Zahl der ausgewählten Schemas oder den Hinweis, links auszuwählen;
   * bietet die verfügbaren Aktionen als gleich aufgebaute Kacheln an: **SQL-Dump** (gzip), **SQLite-Backup** (ZIP),
-    **Wiederherstellen** und **Sicherungen**. Einen eigenen Knopf zu den Einstellungen gibt es hier nicht, nur das
+    **Wiederherstellen** (auch für gelöschte Schemas, [ADR 0008](0008-restore.md)), **Sicherungen**, **Neues Schema anlegen** und **Schema löschen**
+    ([ADR 0013](0013-schemas-anlegen-und-loeschen.md)). Einen eigenen Knopf zu den Einstellungen gibt es hier nicht, nur das
     Zahnrad in der Kopfleiste. Der Sicherungsordner wird in den
     Einstellungen gewählt ([ADR 0011](0011-einstellungen-und-sicherungsordner.md));
   * Aktionen sind gesperrt, solange ihre Voraussetzung fehlt (keine Auswahl, kein Zielordner, `mariadb-dump`

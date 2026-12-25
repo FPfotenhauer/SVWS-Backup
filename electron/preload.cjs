@@ -31,6 +31,18 @@ contextBridge.exposeInMainWorld('svwsBackup', {
   restorePruefen: (pfad) => ipcRenderer.invoke('restore:pruefen', pfad),
   restoreZielInfo: (schema) => ipcRenderer.invoke('restore:zielInfo', schema),
   restoreStarten: (eingabe) => ipcRenderer.invoke('restore:starten', eingabe),
+  restoreRevision: (schema) => ipcRenderer.invoke('restore:revision', schema),
+  restoreAnheben: (schema) => ipcRenderer.invoke('restore:anheben', schema),
+  restoreEinrichten: (eingabe) => ipcRenderer.invoke('restore:einrichten', eingabe),
+  schemaDateiWaehlen: (weg) => ipcRenderer.invoke('schema:dateiWaehlen', weg),
+  schemaAnlegen: (eingabe) => ipcRenderer.invoke('schema:anlegen', eingabe),
+  schemaLoeschen: (eingabe) => ipcRenderer.invoke('schema:loeschen', eingabe),
+  schemaAbbrechen: () => ipcRenderer.invoke('schema:abbrechen'),
+  beiSchemaFortschritt: (rueckruf) => {
+    const zuhoerer = (_event, fortschritt) => rueckruf(fortschritt);
+    ipcRenderer.on('schema:fortschritt', zuhoerer);
+    return () => ipcRenderer.removeListener('schema:fortschritt', zuhoerer);
+  },
   restoreAbbrechen: () => ipcRenderer.invoke('restore:abbrechen'),
   restoreNeuesSchemaLoeschen: (schema) => ipcRenderer.invoke('restore:neuesSchemaLoeschen', schema),
   beiRestoreFortschritt: (rueckruf) => {

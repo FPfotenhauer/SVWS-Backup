@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
-import type { RestoreErgebnis } from '@/types/bridge';
+import type { Anhebung, RestoreErgebnis, RevisionsStand } from '@/types/bridge';
 import type { RestoreFehler } from '@/stores/restore';
 import type { Format, SchemaErgebnis } from '@/stores/sicherung';
 
@@ -23,13 +23,48 @@ export interface RestoreLauf {
   quelle: string;
   daten?: RestoreErgebnis;
   fehler?: RestoreFehler;
+  /** Revision nach dem Einspielen; fehlt, solange sie nicht ermittelt ist. */
+  stand?: RevisionsStand;
+  angehoben?: Anhebung;
+  anhebenFehler?: string;
+  /** Das Einrichten am SVWS-Server ist beim Anlegen aus einem Dump gescheitert. */
+  einrichtenFehler?: string;
 }
 
-export type Lauf = SicherungsLauf | RestoreLauf;
+/** `true`, wenn das wiederhergestellte Schema dem SVWS-Server noch nicht bekannt ist. */
+export function istEinrichtbar(lauf: RestoreLauf): boolean {
+  return lauf.stand?.eingerichtet === false;
+}
+
+/** `true`, wenn das wiederhergestellte Schema älter ist als die Revision des SVWS-Servers. */
+export function istAnhebbar(lauf: RestoreLauf): boolean {
+  const { revision = null, serverRevision = null } = lauf.stand ?? {};
+  return revision !== null && serverRevision !== null && revision < serverRevision && !lauf.angehoben;
+}
+
+/** Neu angelegtes oder gelöschtes Schema (ADR 0013). Misslungenes bleibt im Dialog stehen und wird kein Lauf. */
+export interface SchemaLauf {
+  id: number;
+  zeit: Date;
+  art: 'schema';
+  vorgang: 'anlegen' | 'loeschen';
+  schema: string;
+  revision?: number;
+  benutzer?: string;
+  schulnummer?: string;
+  schule?: string | null;
+  /** Pfad der Sicherung vor dem Löschen. */
+  sicherung?: string | null;
+  hinweis?: string | null;
+}
+
+export type Lauf = SicherungsLauf | RestoreLauf | SchemaLauf;
 export type LaufStatus = 'ok' | 'warnung' | 'fehler';
 
 /** `warnung`: abgebrochen, nur teilweise gelungen oder mit Hinweis abgeschlossen. */
 export function laufStatus(lauf: Lauf): LaufStatus {
+  if (lauf.art === 'schema') return lauf.hinweis ? 'warnung' : 'ok';
+  if (lauf.art === 'restore' && (lauf.anhebenFehler || lauf.einrichtenFehler)) return 'warnung';
   if (lauf.art === 'restore') return lauf.daten ? 'ok' : lauf.fehler?.abgebrochen ? 'warnung' : 'fehler';
   if (lauf.ergebnisse.every((e) => e.ok)) return lauf.ergebnisse.some((e) => e.daten?.warnung) ? 'warnung' : 'ok';
   return lauf.ergebnisse.some((e) => e.ok) || lauf.ergebnisse.every((e) => e.abgebrochen) ? 'warnung' : 'fehler';
@@ -37,6 +72,7 @@ export function laufStatus(lauf: Lauf): LaufStatus {
 
 /** Kurze Überschrift der Statuskarte. */
 export function laufTitel(lauf: Lauf): string {
+  if (lauf.art === 'schema') return `„${lauf.schema}“ ${lauf.vorgang === 'anlegen' ? 'angelegt' : 'gelöscht'}`;
   if (lauf.art === 'restore') {
     if (lauf.daten) return `„${lauf.schema}“ wiederhergestellt`;
     return lauf.fehler?.abgebrochen ? `Wiederherstellen von „${lauf.schema}“ abgebrochen` : `Wiederherstellen von „${lauf.schema}“ fehlgeschlagen`;
@@ -65,15 +101,15 @@ export const useLaeufeStore = defineStore('laeufe', () => {
     return id;
   }
 
-  /** Aktualisiert die Fehlerangaben, z. B. nachdem das unvollständige Schema gelöscht wurde. */
-  function setzeRestoreFehler(id: number, fehler: RestoreFehler): void {
+  /** Ergänzt ein Wiederherstellen um spätere Angaben (Revision, Anheben, Aufräumen nach einem Fehler). */
+  function ergaenzeRestore(id: number, angaben: Partial<Pick<RestoreLauf, 'fehler' | 'stand' | 'angehoben' | 'anhebenFehler' | 'einrichtenFehler'>>): void {
     const lauf = liste.value.find((l) => l.id === id);
-    if (lauf?.art === 'restore') lauf.fehler = fehler;
+    if (lauf?.art === 'restore') Object.assign(lauf, angaben);
   }
 
   function leeren(): void {
     liste.value = [];
   }
 
-  return { liste, hinzufuegen, setzeRestoreFehler, leeren };
+  return { liste, hinzufuegen, ergaenzeRestore, leeren };
 });

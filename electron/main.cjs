@@ -7,10 +7,12 @@ const mariadb = require('mariadb');
 const { sucheWerkzeuge } = require('./werkzeuge.cjs');
 const { erzeugeVerbindungsdienst, pruefeDatenbankServer } = require('./verbindung.cjs');
 const { erzeugeDumpdienst } = require('./dump.cjs');
-const { erzeugeSqlitedienst, pruefeServerUrl, istSqliteSicherung, pruefeSqliteDatei, schemaAusSqliteDateiname } = require('./svwsApi.cjs');
+const { erzeugeSqlitedienst, pruefeServerUrl, istSqliteSicherung, pruefeSqliteDatei, pruefeSqliteZip } = require('./svwsApi.cjs');
 const { erzeugeEinstellungen } = require('./einstellungen.cjs');
 const ablage = require('./ablage.cjs');
 const { erzeugeRestoredienst, pruefeDatei } = require('./restore.cjs');
+const { erzeugeSchemadienst } = require('./schemadienst.cjs');
+const { findeSicherung } = require('./zip.cjs');
 const { leseEnvDatei } = require('./umgebung.cjs');
 const { MINDEST, erzeugeFensterzustand } = require('./fenster.cjs');
 
@@ -45,21 +47,44 @@ const restore = erzeugeRestoredienst({
   dump,
   istAnderesBeschaeftigt: () => dump.istBeschaeftigt() || sqlite.istBeschaeftigt(),
 });
+const schemadienst = erzeugeSchemadienst({ verbindung, dump, svws: sqlite, restore, quellArt });
+
+/** Es läuft immer nur ein Vorgang. */
+const istBeschaeftigt = () => dump.istBeschaeftigt() || sqlite.istBeschaeftigt() || restore.istBeschaeftigt() || schemadienst.istBeschaeftigt();
 
 /**
  * Quelldateien für den Restore, die der Hauptprozess selbst angeboten (Liste des Sicherungsordners) oder per
  * Dateidialog bekommen hat. Die Oberfläche kann keinen beliebigen Pfad zum Einlesen vorgeben.
  */
 const erlaubteQuellen = new Set();
+/** In dieser Sitzung wiederhergestellte Schemas: Nur sie hebt die App an oder richtet sie am SVWS-Server ein. */
+const wiederhergestellt = new Set();
+function merkeWiederhergestellt(antwort) {
+  if (antwort.ok) wiederhergestellt.add(antwort.daten.schema);
+  return antwort;
+}
+/** Womit eine Sicherung eingespielt wird: `sql` (Client `mariadb`) oder `sqlite` (SVWS-Server). Bei ZIP zählt der Inhalt. */
+async function quellArt(pfad) {
+  if (!/\.zip$/i.test(pfad)) return { ok: true, daten: istSqliteSicherung(pfad) ? 'sqlite' : 'sql' };
+  const r = await findeSicherung(pfad);
+  return r.ok ? { ok: true, daten: r.daten.art } : r;
+}
 const FEHLER_QUELLE = { ok: false, fehler: 'Die Datei wurde nicht über die Auswahl angeboten.' };
 const FEHLER_BELEGT = { ok: false, fehler: 'Es läuft bereits ein Vorgang.' };
+
+/** Ein ZIP kann auch einen SQL-Dump enthalten (`sql.zip`); das zeigt nur sein Inhalt. */
+async function formatVon(pfad, format) {
+  if (format !== 'zip') return format;
+  const art = await quellArt(pfad);
+  return art.ok && art.daten === 'sql' ? 'sql.zip' : 'zip';
+}
 
 /** Beschreibung einer Sicherungsdatei für die Oberfläche; merkt sich den Pfad als erlaubte Quelle. */
 async function dateiBeschreibung(pfad) {
   const stat = await fs.promises.stat(pfad);
   erlaubteQuellen.add(pfad);
   const name = path.basename(pfad);
-  const format = ablage.formatAusName(name);
+  const format = await formatVon(pfad, ablage.formatAusName(name));
   const meta = await ablage.leseMetadaten(pfad);
   const ausName = /^(.+?)_\d{4}-\d{2}-\d{2}_\d{6}(?:-\d+)?\./i.exec(name)?.[1] ?? null;
   return { name, pfad, bytes: stat.size, geaendert: stat.mtimeMs, format: format ?? 'sql', schema: meta?.schema ?? ausName, meta };
@@ -119,19 +144,22 @@ const IPC_HANDLERS = {
     return antwort;
   },
   'einstellungen:datenbankServerSetzen': (_event, eingabe) => {
-    if (dump.istBeschaeftigt() || sqlite.istBeschaeftigt() || restore.istBeschaeftigt()) return FEHLER_BELEGT;
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
     const gepr = pruefeDatenbankServer(eingabe);
     if (!gepr.ok) return gepr;
     einstellungen.setzeDatenbankServer(gepr.daten);
     return { ok: true, daten: aktuelleEinstellungen() };
   },
   'einstellungen:datenbankSetzen': (_event, eingabe) => {
-    if (dump.istBeschaeftigt() || sqlite.istBeschaeftigt() || restore.istBeschaeftigt()) return FEHLER_BELEGT;
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
     einstellungen.setzeDatenbankTls({ modus: eingabe?.modus, zertifikatVertrauen: eingabe?.zertifikatVertrauen });
     return { ok: true, daten: aktuelleEinstellungen() };
   },
   'verbindung:schemata': () => verbindung.schemata(),
-  'verbindung:abmelden': () => verbindung.abmelden(),
+  'verbindung:abmelden': () => {
+    wiederhergestellt.clear();
+    verbindung.abmelden();
+  },
   'einstellungen:lesen': () => aktuelleEinstellungen(),
   'einstellungen:zielordnerWaehlen': async (event) => {
     const fenster = BrowserWindow.fromWebContents(event.sender);
@@ -144,14 +172,14 @@ const IPC_HANDLERS = {
     return aktuelleEinstellungen();
   },
   'einstellungen:serverSetzen': (_event, eingabe) => {
-    if (dump.istBeschaeftigt() || sqlite.istBeschaeftigt() || restore.istBeschaeftigt()) return FEHLER_BELEGT;
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
     const gepr = pruefeServerUrl(eingabe?.url);
     if (!gepr.ok) return gepr;
     einstellungen.setzeServer({ url: gepr.daten.url, selbstsigniertFuer: eingabe?.selbstsigniert === true ? gepr.daten.origin : null });
     return { ok: true, daten: aktuelleEinstellungen() };
   },
   'dump:starten': (event, eingabe) => {
-    if (restore.istBeschaeftigt() || sqlite.istBeschaeftigt()) return FEHLER_BELEGT;
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
     return dump.starten({
       schema: eingabe?.schema,
       komprimieren: eingabe?.komprimieren !== false,
@@ -162,7 +190,7 @@ const IPC_HANDLERS = {
   },
   'dump:abbrechen': () => dump.abbrechen(),
   'sqlite:starten': (event, eingabe) => {
-    if (restore.istBeschaeftigt() || dump.istBeschaeftigt()) return FEHLER_BELEGT;
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
     return sqlite.starten({
       schema: eingabe?.schema,
       zip: eingabe?.zip === true,
@@ -175,7 +203,10 @@ const IPC_HANDLERS = {
   'svws:schemata': () => sqlite.svwsSchemata(),
   'restore:dateien': async () => {
     const liste = await ablage.listeSicherungen(einstellungen?.zielordner() ?? null);
-    for (const datei of liste) erlaubteQuellen.add(datei.pfad);
+    for (const datei of liste) {
+      erlaubteQuellen.add(datei.pfad);
+      if (datei.meta === null) datei.format = await formatVon(datei.pfad, datei.format);
+    }
     return liste;
   },
   'restore:dateiWaehlen': async (event) => {
@@ -193,7 +224,7 @@ const IPC_HANDLERS = {
     return dateiBeschreibung(auswahl.filePaths[0]);
   },
   'sicherungen:loeschen': async (_event, pfad) => {
-    if (dump.istBeschaeftigt() || sqlite.istBeschaeftigt() || restore.istBeschaeftigt()) return FEHLER_BELEGT;
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
     if (!erlaubteQuellen.has(pfad)) return FEHLER_QUELLE;
     const r = await ablage.loescheSicherung(einstellungen?.zielordner() ?? null, pfad);
     if (r.ok) erlaubteQuellen.delete(pfad);
@@ -206,25 +237,30 @@ const IPC_HANDLERS = {
   },
   'restore:pruefen': async (_event, pfad) => {
     if (!erlaubteQuellen.has(pfad)) return FEHLER_QUELLE;
-    const r = istSqliteSicherung(pfad) ? await pruefeSqliteDatei(pfad) : await pruefeDatei(pfad);
+    const art = await quellArt(pfad);
+    if (!art.ok) return art;
+    const r = art.daten === 'sql' ? await pruefeDatei(pfad) : /\.zip$/i.test(pfad) ? await pruefeSqliteZip(pfad) : await pruefeSqliteDatei(pfad);
     if (!r.ok) return r;
     // Prüfsumme aus den Metadaten (ADR 0012): erkennt Beschädigungen und Veränderungen.
     const pruefsumme = await ablage.pruefePruefsumme(pfad).catch(() => 'unbekannt');
     if (pruefsumme === 'abweichend') {
       return { ok: false, fehler: 'Die Prüfsumme der Datei stimmt nicht mit den Metadaten der Sicherung überein. Die Datei wurde verändert oder ist beschädigt und wird nicht eingespielt.' };
     }
-    return { ok: true, daten: { pfad, bytes: r.daten.bytes, komprimiert: r.daten.komprimiert ?? false, pruefsumme, quellschema: r.daten.quellschema ?? null, qualifiziertFuer: r.daten.qualifiziertFuer ?? null } };
+    const serverRevision = await sqlite.serverRevision();
+    return { ok: true, daten: { pfad, revision: r.daten.revision ?? null, serverRevision, bytes: r.daten.bytes, komprimiert: r.daten.komprimiert ?? false, pruefsumme, quellschema: r.daten.quellschema ?? null, qualifiziertFuer: r.daten.qualifiziertFuer ?? null } };
   },
   'restore:zielInfo': (_event, schema) => verbindung.schemaInfo(schema),
-  'restore:starten': (event, eingabe) => {
+  'restore:starten': async (event, eingabe) => {
     if (!erlaubteQuellen.has(eingabe?.quelle)) return FEHLER_QUELLE;
     const onFortschritt = (fortschritt) => {
       if (!event.sender.isDestroyed()) event.sender.send('restore:fortschritt', fortschritt);
     };
-    if (istSqliteSicherung(eingabe.quelle)) {
+    const quelle = await quellArt(eingabe.quelle);
+    if (!quelle.ok) return quelle;
+    if (quelle.daten === 'sqlite') {
       // SQLite-Restore über die API des SVWS-Servers (ADR 0008): braucht den `mariadb`-Client nicht.
-      if (dump.istBeschaeftigt() || restore.istBeschaeftigt()) return FEHLER_BELEGT;
-      return sqlite.importieren({
+      if (istBeschaeftigt()) return FEHLER_BELEGT;
+      return merkeWiederhergestellt(await sqlite.importieren({
         quelle: eingabe.quelle,
         art: eingabe.art,
         schema: eingabe.schema,
@@ -233,10 +269,10 @@ const IPC_HANDLERS = {
         schemaBenutzer: eingabe.schemaBenutzer,
         schemaKennwort: eingabe.schemaKennwort,
         onFortschritt,
-      });
+      }));
     }
-    if (sqlite.istBeschaeftigt()) return FEHLER_BELEGT;
-    return restore.starten({
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
+    return merkeWiederhergestellt(await restore.starten({
       quelle: eingabe.quelle,
       art: eingabe.art,
       schema: eingabe.schema,
@@ -245,8 +281,68 @@ const IPC_HANDLERS = {
       onFortschritt: (fortschritt) => {
         if (!event.sender.isDestroyed()) event.sender.send('restore:fortschritt', fortschritt);
       },
-    });
+    }));
   },
+  'restore:revision': async (_event, schema) => {
+    const [stand, serverRevision, liste] = await Promise.all([verbindung.schemaRevision(schema), sqlite.serverRevision(), sqlite.svwsSchemata()]);
+    if (!stand.ok) return stand;
+    const eintrag = liste.ok ? liste.daten.find((e) => e.name.toLowerCase() === String(schema).toLowerCase()) : undefined;
+    return { ok: true, daten: { ...stand.daten, serverRevision, eingerichtet: eintrag?.inKonfiguration ?? null } };
+  },
+  'restore:anheben': (_event, schema) => {
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
+    if (!wiederhergestellt.has(schema)) return { ok: false, fehler: 'Angehoben werden nur Schemas, die in dieser Sitzung wiederhergestellt wurden.' };
+    return sqlite.anheben(schema);
+  },
+  'restore:einrichten': (_event, eingabe) => {
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
+    if (!wiederhergestellt.has(eingabe?.schema)) return { ok: false, fehler: 'Eingerichtet werden nur Schemas, die in dieser Sitzung wiederhergestellt wurden.' };
+    return sqlite.einrichten({ schema: eingabe.schema, benutzer: eingabe.benutzer, kennwort: eingabe.kennwort });
+  },
+  'schema:dateiWaehlen': async (event, weg) => {
+    const dump = weg === 'dump';
+    const auswahl = await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender), {
+      title: dump ? 'MariaDB-Dump auswählen' : 'SQLite-Backup auswählen',
+      defaultPath: einstellungen?.zielordner() ?? undefined,
+      properties: ['openFile'],
+      filters: [
+        dump ? { name: 'MariaDB-Dump (.sql, .sql.gz, .zip)', extensions: ['sql', 'gz', 'zip'] } : { name: 'SQLite-Backup (.sqlite, .db, .zip)', extensions: ['sqlite', 'sqlite3', 'db', 'zip'] },
+        { name: 'Alle Dateien', extensions: ['*'] },
+      ],
+    });
+    return auswahl.canceled || auswahl.filePaths.length === 0 ? null : dateiBeschreibung(auswahl.filePaths[0]);
+  },
+  'schema:anlegen': async (event, eingabe) => {
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
+    if (eingabe?.weg !== 'schulnummer' && !erlaubteQuellen.has(eingabe?.quelle)) return FEHLER_QUELLE;
+    const r = await schemadienst.anlegen({
+      weg: eingabe.weg,
+      schema: eingabe.schema,
+      benutzer: eingabe.benutzer,
+      kennwort: eingabe.kennwort,
+      schulnummer: eingabe.schulnummer,
+      quelle: eingabe.quelle,
+      onFortschritt: (fortschritt) => {
+        if (!event.sender.isDestroyed()) event.sender.send('restore:fortschritt', fortschritt);
+      },
+    });
+    if (r.ok && r.daten.ergebnis) wiederhergestellt.add(r.daten.ergebnis.schema);
+    return r;
+  },
+  'schema:loeschen': async (event, eingabe) => {
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
+    const r = await schemadienst.loeschen({
+      schema: eingabe?.schema,
+      bestaetigung: eingabe?.bestaetigung,
+      sicherung: eingabe?.sicherung !== false,
+      onFortschritt: (fortschritt) => {
+        if (!event.sender.isDestroyed()) event.sender.send('schema:fortschritt', fortschritt);
+      },
+    });
+    if (r.ok) wiederhergestellt.delete(r.daten.schema);
+    return r;
+  },
+  'schema:abbrechen': () => schemadienst.abbrechen(),
   'restore:abbrechen': () => {
     restore.abbrechen();
     sqlite.abbrechen();
@@ -319,6 +415,7 @@ app.whenReady().then(() => {
 });
 
 app.on('before-quit', () => {
+  schemadienst.abbrechen();
   dump.abbrechen();
   sqlite.abbrechen();
   restore.abbrechen();

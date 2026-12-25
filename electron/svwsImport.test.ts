@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { baueZip } from './testzip';
 
 const require = createRequire(import.meta.url);
 const { erzeugeSqlitedienst, pruefeSqliteDatei, pruefeSchemaBenutzer, istSqliteSicherung, schemaAusSqliteDateiname, importPfad, uebersetzeImportFehler } =
@@ -173,13 +174,22 @@ describe('SQLite-Restore über die API', () => {
     expect(phasen).toContain('einspielen');
   });
 
-  it('nimmt auch ein ZIP an', async () => {
+  it('entpackt ein ZIP selbst, weil ältere Server keines annehmen', async () => {
     const zip = path.join(ordner, 'b.zip');
-    const inhalt = Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4]), crypto.randomBytes(5000)]);
-    fs.writeFileSync(zip, inhalt);
-    const e = await dienst().importieren(eingabe({ quelle: zip }));
-    expect(e.ok).toBe(true);
-    expect(zerlege(anfragen[0]).datei!.equals(inhalt)).toBe(true);
+    fs.writeFileSync(zip, baueZip([{ name: 'liesmich.txt', inhalt: Buffer.from('x') }, { name: 'daten.db', inhalt: SQLITE }]));
+    expect((await dienst().importieren(eingabe({ quelle: zip }))).ok).toBe(true);
+    expect(zerlege(anfragen[0]).datei!.equals(SQLITE)).toBe(true);
+  });
+
+  it('sendet nichts, wenn das ZIP beschädigt ist oder keine SQLite-Datei enthält', async () => {
+    const zip = path.join(ordner, 'b.zip');
+    for (const datei of [{ name: 'daten.sqlite', inhalt: SQLITE, falscheCrc: true }, { name: 'daten.sql', inhalt: SQLITE }]) {
+      fs.writeFileSync(zip, baueZip([datei]));
+      const r = await dienst().importieren(eingabe({ quelle: zip }));
+      expect(r.ok).toBe(false);
+      expect(r.schemaUnvollstaendig).toBeUndefined();
+    }
+    expect(anfragen).toHaveLength(0);
   });
 
   it('verweigert ein neues Schema mit vorhandenem Namen, ohne den Server zu rufen', async () => {
@@ -328,5 +338,245 @@ describe('SQLite-Restore über die API', () => {
     expect((await d.importieren(eingabe({ schema: 'svws_b' }))).fehler).toMatch(/bereits ein Vorgang/);
     d.abbrechen();
     await erster;
+  });
+});
+
+describe('Revision', () => {
+  it('liest die Revision aus einer SQLite-Sicherung', async () => {
+    const ordner = fs.mkdtempSync(path.join(os.tmpdir(), 'svws-backup-test-rev-'));
+    try {
+      const pfad = path.join(ordner, 'a.sqlite');
+      const { DatabaseSync } = require('node:sqlite');
+      const db = new DatabaseSync(pfad);
+      db.exec('CREATE TABLE Schema_Status (Revision BIGINT, IsTainted INT); INSERT INTO Schema_Status VALUES (90, 0)');
+      db.close();
+      expect((await pruefeSqliteDatei(pfad)).daten.revision).toBe(90);
+    } finally {
+      fs.rmSync(ordner, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('Anheben über die API', () => {
+  let server: http.Server;
+  let basis: string;
+  let anfragen: http.IncomingMessage[];
+  let antwort: { status: number; text: string };
+  let revisionen: (number | null)[];
+
+  beforeEach(async () => {
+    anfragen = [];
+    antwort = { status: 200, text: JSON.stringify({ success: true, log: [] }) };
+    revisionen = [90, 94];
+    server = http.createServer((req, res) => {
+      anfragen.push(req);
+      res.writeHead(antwort.status);
+      res.end(antwort.text);
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    basis = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  });
+  const dienst = (url: string | null = basis) =>
+    erzeugeSqlitedienst({
+      sitzung: () => ({ host: 'db', port: 3306, benutzer: 'root', kennwort: KENNWORT }),
+      zielordner: () => null,
+      server: () => ({ url, selbstsigniert: false }),
+      verbindung: { schemaRevision: async () => ({ ok: true, daten: { revision: revisionen.shift() ?? null, verdorben: false } }) },
+    });
+
+  it('ruft den Endpunkt mit der Anmeldung auf und bestätigt mit der Revision aus der Datenbank', async () => {
+    const d = dienst();
+    expect(await d.anheben('svws_a')).toEqual({ ok: true, daten: { schema: 'svws_a', von: 90, auf: 94 } });
+    expect([anfragen[0].method, anfragen[0].url]).toEqual(['POST', '/api/schema/update/svws_a']);
+    expect(anfragen[0].headers.authorization).toBe(`Basic ${Buffer.from(`root:${KENNWORT}`).toString('base64')}`);
+    expect(d.istBeschaeftigt()).toBe(false);
+  });
+
+  it('glaubt einer Erfolgsmeldung ohne höhere Revision nicht', async () => {
+    revisionen = [90, 90];
+    expect(await dienst().anheben('svws_a')).toMatchObject({ ok: false, fehler: expect.stringContaining('nicht angehoben') });
+  });
+
+  it.each([
+    [403, /darf das Schema/],
+    [503, /gesperrt/],
+    [500, /teilweise verändert/],
+  ])('übersetzt Status %i ohne Kennwort', async (status, muster) => {
+    antwort = { status, text: JSON.stringify({ success: false, log: [`Fehler ${KENNWORT}`] }) };
+    const r = await dienst().anheben('svws_a');
+    expect(r.fehler).toMatch(muster);
+    expect(r.fehler).not.toContain(KENNWORT);
+  });
+
+  it('hebt kein fremdes Schema, kein Systemschema und nichts ohne Serveradresse an', async () => {
+    revisionen = [null];
+    expect((await dienst().anheben('fremd')).ok).toBe(false);
+    expect((await dienst().anheben('mysql')).ok).toBe(false);
+    expect((await dienst(null).anheben('svws_a')).ok).toBe(false);
+    expect(anfragen).toHaveLength(0);
+  });
+
+  it('fragt die Revision des Servers ohne Zugangsdaten ab', async () => {
+    antwort = { status: 200, text: '94' };
+    expect(await dienst().serverRevision()).toBe(94);
+    expect(anfragen[0].url).toBe('/status/db/revision');
+    expect(anfragen[0].headers.authorization).toBeUndefined();
+    antwort = { status: 500, text: 'x' };
+    expect(await dienst().serverRevision()).toBeNull();
+    expect(await dienst(null).serverRevision()).toBeNull();
+  });
+});
+
+describe('Einrichten am SVWS-Server', () => {
+  let server: http.Server;
+  let basis: string;
+  let anfragen: { method?: string; url?: string; body: string }[];
+  let inKonfiguration: boolean;
+  let benutzerDa: boolean;
+  let kennwortOk: boolean;
+  let status: number;
+  let initStatus: number;
+
+  beforeEach(async () => {
+    anfragen = [];
+    [inKonfiguration, benutzerDa, kennwortOk, status] = [false, false, true, 204];
+    server = http.createServer(async (req, res) => {
+      let body = '';
+      for await (const teil of req) body += teil;
+      anfragen.push({ method: req.method, url: req.url, body });
+      if (req.url === '/api/schema/liste/svws') {
+        res.end(JSON.stringify([{ name: 'svws_a', revision: 94, isInConfig: inKonfiguration }]));
+      } else if (req.url?.endsWith('/exists')) res.end(String(benutzerDa));
+      else if (req.url?.endsWith('/checkpwd')) res.end(String(kennwortOk));
+      else if (req.url?.endsWith('/kataloge/schulen')) res.end(JSON.stringify([{ SchulNr: '100001', ABez1: 'Schule Eins', ABez2: 'in Ort', ABez3: '' }]));
+      else if (req.url?.includes('/init/')) {
+        res.writeHead(initStatus);
+        res.end('{}');
+      } else {
+        if (status === 204) inKonfiguration = true;
+        res.writeHead(status);
+        if (status === 200) res.end('{"success":true,"log":[]}');
+        else res.end(status === 204 ? undefined : JSON.stringify({ success: false, log: [`Fehler ${SCHEMA_KENNWORT} ${KENNWORT}`] }));
+      }
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    basis = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterEach(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+  });
+  const einrichten = (extra: object = {}) =>
+    erzeugeSqlitedienst({
+      sitzung: () => ({ host: 'db', port: 3306, benutzer: 'root', kennwort: KENNWORT }),
+      zielordner: () => null,
+      server: () => ({ url: basis, selbstsigniert: false }),
+    }).einrichten({ schema: 'svws_a', benutzer: 'SVWSAdmin', kennwort: SCHEMA_KENNWORT, ...extra });
+  const eingerichtet = () => anfragen.filter((a) => a.url?.includes('/import/existing/'));
+
+  it('richtet mit neuem Benutzer ein', async () => {
+    expect(await einrichten()).toEqual({ ok: true, daten: { schema: 'svws_a' } });
+    expect(eingerichtet()).toEqual([
+      { method: 'POST', url: '/api/schema/root/import/existing/svws_a', body: JSON.stringify({ user: 'SVWSAdmin', password: SCHEMA_KENNWORT }) },
+    ]);
+    expect(anfragen.some((a) => a.url?.endsWith('/checkpwd'))).toBe(false);
+  });
+
+  it('verändert bei falschem Kennwort eines vorhandenen Benutzers nichts', async () => {
+    [benutzerDa, kennwortOk] = [true, false];
+    expect((await einrichten()).fehler).toMatch(/Kennwort stimmt aber nicht.*nichts verändert/);
+    expect(eingerichtet()).toHaveLength(0);
+    kennwortOk = true;
+    expect((await einrichten()).ok).toBe(true);
+  });
+
+  it('lehnt root, unbekannte und Systemschemas ab, ohne etwas zu senden', async () => {
+    expect((await einrichten({ benutzer: 'root' })).ok).toBe(false);
+    expect((await einrichten({ schema: 'mysql' })).ok).toBe(false);
+    expect((await einrichten({ schema: 'anderes' })).fehler).toMatch(/findet das Schema/);
+    expect(eingerichtet()).toHaveLength(0);
+  });
+
+  it('tut nichts, wenn das Schema schon eingerichtet ist', async () => {
+    inKonfiguration = true;
+    expect((await einrichten()).ok).toBe(true);
+    expect(eingerichtet()).toHaveLength(0);
+  });
+
+  it('meldet Serverfehler ohne Kennwörter', async () => {
+    status = 500;
+    const r = await einrichten();
+    expect(r.fehler).toMatch(/500/);
+    expect(r.fehler).not.toContain(SCHEMA_KENNWORT);
+    expect(r.fehler).not.toContain(KENNWORT);
+  });
+
+  describe('Neues Schema', () => {
+    const anlegen = (vorhandene: string[], extra: object = {}, danach: object = { revision: 94 }) =>
+      erzeugeSqlitedienst({
+        sitzung: () => ({ host: 'db', port: 3306, benutzer: 'root', kennwort: KENNWORT }),
+        zielordner: () => null,
+        server: () => ({ url: basis, selbstsigniert: false }),
+        verbindung: {
+          schemata: async () => ({ ok: true, daten: vorhandene.map((name) => ({ name })) }),
+          schemaRevision: async () => ({ ok: true, daten: danach }),
+          schemaInfo: async () => ({ ok: true, daten: { existiert: true } }),
+        },
+      }).anlegen({ schema: 'svws_neu', benutzer: 'SVWSAdmin', kennwort: SCHEMA_KENNWORT, schulnummer: '100001', ...extra });
+    const gesendet = () => anfragen.filter((a) => a.url?.includes('/root/create/'));
+    beforeEach(() => {
+      status = 200;
+      initStatus = 200;
+    });
+
+    it('legt an, trägt die Schule ein und liest die Revision aus der Datenbank', async () => {
+      expect(await anlegen(['svws_a'])).toEqual({ ok: true, daten: { schema: 'svws_neu', revision: 94, schulnummer: '100001', schule: 'Schule Eins in Ort' } });
+      expect(anfragen.at(-1)).toMatchObject({ method: 'POST', url: '/api/schema/create/svws_neu/init/100001' });
+      expect(gesendet()).toEqual([
+        { method: 'POST', url: '/api/schema/root/create/svws_neu', body: JSON.stringify({ user: 'SVWSAdmin', password: SCHEMA_KENNWORT }) },
+      ]);
+    });
+
+    it.each([
+      ['vorhandener Name', ['svws_a', 'SVWS_Neu'], {}, /gibt es schon/],
+      ['andere Datenbank', ['anderes'], {}, /andere Datenbank/],
+      ['Anführungszeichen im neuen Kennwort', ['svws_a'], { kennwort: "a'b" }, /weder/],
+      ['root', ['svws_a'], { benutzer: 'root' }, /root/],
+      ['ungültige Schulnummer', ['svws_a'], { schulnummer: '12/45' }, /sechs Ziffern/],
+      ['unbekannte Schulnummer', ['svws_a'], { schulnummer: '999999' }, /keine Schule/],
+      ['Systemschema', ['svws_a'], { schema: 'sys' }, /gesperrt/],
+    ])('sendet nichts bei: %s', async (_text, vorhandene, extra, muster) => {
+      expect((await anlegen(vorhandene, extra)).fehler).toMatch(muster);
+      expect(gesendet()).toHaveLength(0);
+    });
+
+    it('sagt, wenn das Schema da ist, aber die Schule fehlt', async () => {
+      initStatus = 409;
+      expect((await anlegen(['svws_a'])).fehler).toMatch(/wurde angelegt.*100001 aber nicht eingetragen \(409\)/);
+    });
+
+    it('meldet Fehler ohne Kennwörter und nennt unvollständige Reste', async () => {
+      status = 500;
+      const r = await anlegen(['svws_a']);
+      expect(r.fehler).toMatch(/500.*unvollständig/);
+      expect(r.fehler).not.toContain(SCHEMA_KENNWORT);
+      expect(r.fehler).not.toContain(KENNWORT);
+    });
+  });
+
+  it('entfernt ein Schema aus der Konfiguration und meldet eine Ablehnung', async () => {
+    const dienst = erzeugeSqlitedienst({
+      sitzung: () => ({ host: 'db', port: 3306, benutzer: 'root', kennwort: KENNWORT }),
+      zielordner: () => null,
+      server: () => ({ url: basis, selbstsigniert: false }),
+    });
+    expect((await dienst.ausKonfigurationEntfernen('svws_a')).ok).toBe(true);
+    expect(anfragen).toEqual([{ method: 'POST', url: '/api/privileged/config/schema/svws_a/remove', body: '' }]);
+    status = 404;
+    expect((await dienst.ausKonfigurationEntfernen('svws_a')).ok).toBe(false);
   });
 });

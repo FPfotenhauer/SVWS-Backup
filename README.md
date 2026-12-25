@@ -33,7 +33,7 @@ npm run electron:build:win   # Windows-Installer (NSIS)
 ## Bedienung
 
 - **Zahnrad** oben rechts: Einstellungen, dort wird der **Sicherungsordner** für die ganze App gewählt.
-- Nach der Anmeldung Schemas links auswählen; rechts stehen die Aktionen: SQL-Dump, SQLite-Backup über die API des SVWS-Servers (Adresse in den Einstellungen), Wiederherstellen (SQL-Dump über `mariadb`, SQLite-Sicherung über die API des SVWS-Servers).
+- Nach der Anmeldung Schemas links auswählen; rechts stehen die Aktionen: SQL-Dump, SQLite-Backup über die API des SVWS-Servers (Adresse in den Einstellungen), Wiederherstellen (SQL-Dump über `mariadb`, SQLite-Sicherung über die API des SVWS-Servers), neues Schema anlegen und Schema löschen ([ADR 0013](docs/adr/0013-schemas-anlegen-und-loeschen.md)).
 - Ablage: `<Sicherungsordner>/<Schema>/<Schema>_<Datum>_<Zeit>.<Endung>` mit Metadaten in `….meta.json` (Zeitstempel, Revision, Benutzer, Prüfsumme); „Sicherungen verwalten …“ zeigt, stellt wieder her und löscht ([ADR 0012](docs/adr/0012-ablage-je-schema-und-metadaten.md)).
 - **Entwicklung:** `SVWS_BACKUP_PATH` in der `.env` setzt den Sicherungsordner vor (Vorlage: `.env.example`);
   ein in den Einstellungen gewählter Ordner hat Vorrang ([ADR 0011](docs/adr/0011-einstellungen-und-sicherungsordner.md)).

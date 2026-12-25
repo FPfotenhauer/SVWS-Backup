@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { kompakteUebersicht, sicherungenVon, type SchemaDetails } from './schemaUebersicht';
+import { geloeschteSchemas, kompakteUebersicht, sicherungenVon, type SchemaDetails } from './schemaUebersicht';
 import type { SicherungsDatei } from '@/types/bridge';
 
 const datei = (schema: string | null, datenbank?: string | null) =>
@@ -25,5 +25,13 @@ describe('kompakteUebersicht', () => {
 
   it('behauptet nichts über Unbekanntes', () => {
     expect(kompakteUebersicht([details(null, null), details(null, null)])).toBe('20 Tabellen · 2,0 KB');
+  });
+});
+
+describe('geloeschteSchemas', () => {
+  const am = (schema: string | null, geaendert: number) => ({ name: `${schema}${geaendert}`, schema, geaendert, meta: null }) as unknown as SicherungsDatei;
+  it('findet Schemas, die es nur noch als Sicherung gibt, mit ihrer neuesten Sicherung', () => {
+    const r = geloeschteSchemas([am('weg', 1), am('weg', 3), am('weg', 2), am('neuer', 9), am('Da', 5), am(null, 7)], ['da', 'leer']);
+    expect(r.map((s) => [s.name, s.anzahl, s.letzte.geaendert])).toEqual([['neuer', 1, 9], ['weg', 3, 3]]);
   });
 });

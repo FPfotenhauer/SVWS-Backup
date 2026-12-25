@@ -346,6 +346,11 @@ textarea,
   font-size: 1.1rem;
 }
 
+.pi.kachel-symbol--gefahr {
+  background: color-mix(in srgb, var(--backup-danger) 14%, transparent);
+  color: var(--backup-danger);
+}
+
 .kachel-hinweis {
   display: flex;
   align-items: baseline;
@@ -597,6 +602,37 @@ textarea,
 .restore {
   display: grid;
   gap: 1.1rem;
+}
+
+.wege {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.weg {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.weg label {
+  display: grid;
+  gap: 0.1rem;
+  cursor: pointer;
+}
+
+.dateizeile {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.dateizeile .p-button {
+  flex-shrink: 0;
+}
+
+/* Der Rahmen einer Meldung am Anfang liegt außen und würde vom Dialog abgeschnitten. */
+form.restore {
+  padding-top: 1px;
 }
 
 .restore > p {

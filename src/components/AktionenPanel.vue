@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import Button from 'primevue/button';
 import Checkbox from 'primevue/checkbox';
 import { useRestoreStore } from '@/stores/restore';
+import { useSchemaverwaltungStore } from '@/stores/schemaverwaltung';
 import { useSicherungStore } from '@/stores/sicherung';
 import { useSicherungenStore } from '@/stores/sicherungen';
 import { useSitzungStore } from '@/stores/sitzung';
 import { useUmgebungStore } from '@/stores/umgebung';
+import GeloeschteDialog from '@/components/GeloeschteDialog.vue';
+import { geloeschteSchemas } from '@/utils/schemaUebersicht';
 
 /** Namen der links ausgewählten Schemas. */
 const props = defineProps<{ auswahl: string[] }>();
@@ -16,6 +19,7 @@ const restore = useRestoreStore();
 const sicherungen = useSicherungenStore();
 const sitzung = useSitzungStore();
 const umgebung = useUmgebungStore();
+const verwaltung = useSchemaverwaltungStore();
 onMounted(() => void sicherung.laden());
 
 const anzahl = computed(() => props.auswahl.length);
@@ -29,6 +33,17 @@ const sqliteHinweis = computed(() => (sicherung.serverUrl ? '' : 'Es ist keine A
 const dumpGesperrt = computed(() => anzahl.value === 0 || beschaeftigt.value || ohneOrdner.value || dumpHinweis.value !== '');
 const sqliteGesperrt = computed(() => anzahl.value === 0 || beschaeftigt.value || ohneOrdner.value || sqliteHinweis.value !== '');
 const sichernText = computed(() => (anzahl.value > 1 ? `${anzahl.value} Schemas sichern` : 'Sichern'));
+
+const geloeschteOffen = ref(false);
+/** Verglichen wird mit allen Schemas der Datenbank, auch den ausgeblendeten. Ohne Schemaliste wäre alles „gelöscht“. */
+const geloeschte = computed(() =>
+  sitzung.fehler === null
+    ? geloeschteSchemas(
+        sicherungen.liste,
+        sitzung.schemata.map((s) => s.name),
+      )
+    : [],
+);
 
 function wiederherstellen(): void {
   void restore.oeffnen(
@@ -93,6 +108,13 @@ function wiederherstellen(): void {
         <p class="gedaempft">Eine Sicherung in ein neues oder vorhandenes Schema einspielen.</p>
         <div class="kachel-fuss">
           <Button label="Wiederherstellen …" severity="secondary" :disabled="beschaeftigt" fluid @click="wiederherstellen" />
+          <Button
+            :label="geloeschte.length > 0 ? `Gelöschtes Schema … (${geloeschte.length})` : 'Keine gelöschten Schemas'"
+            severity="secondary"
+            :disabled="beschaeftigt || geloeschte.length === 0"
+            fluid
+            @click="geloeschteOffen = true"
+          />
         </div>
       </section>
 
@@ -112,6 +134,32 @@ function wiederherstellen(): void {
           />
         </div>
       </section>
+
+      <section class="kachel">
+        <div class="kachel-kopf">
+          <i class="pi pi-plus kachel-symbol" aria-hidden="true" />
+          <h3>Neues Schema anlegen</h3>
+        </div>
+        <p class="gedaempft">Leer mit Schulnummer, aus einem SQLite-Backup oder aus einem MariaDB-Dump.</p>
+        <p v-if="sqliteHinweis" class="kachel-hinweis"><i class="pi pi-exclamation-triangle" aria-hidden="true" />{{ sqliteHinweis }}</p>
+        <div class="kachel-fuss">
+          <Button label="Anlegen …" severity="secondary" :disabled="beschaeftigt || sqliteHinweis !== ''" fluid @click="verwaltung.anlegenOeffnen()" />
+        </div>
+      </section>
+
+      <section class="kachel">
+        <div class="kachel-kopf">
+          <i class="pi pi-trash kachel-symbol kachel-symbol--gefahr" aria-hidden="true" />
+          <h3>Schema löschen</h3>
+        </div>
+        <p class="gedaempft">Ein Schema aus der Datenbank entfernen. Seine Sicherungen bleiben erhalten.</p>
+        <p v-if="anzahl > 1" class="gedaempft">Bitte links genau ein Schema auswählen.</p>
+        <div class="kachel-fuss">
+          <Button label="Löschen …" severity="danger" outlined :disabled="beschaeftigt || anzahl !== 1" fluid @click="verwaltung.loeschenOeffnen(auswahl[0])" />
+        </div>
+      </section>
     </div>
+
+    <GeloeschteDialog v-model:offen="geloeschteOffen" :schemas="geloeschte" />
   </section>
 </template>

@@ -22,8 +22,9 @@ Beide Arten lassen sich mit dem Programm auch wieder **einspielen**.
 3. [Sichern](sichern.md)
 4. [Wiederherstellen](wiederherstellen.md)
 5. [Sicherungen verwalten](verwalten.md)
-6. [Einstellungen](einstellungen.md)
-7. [Hilfe bei Problemen](hilfe.md)
+6. [Schemas anlegen und löschen](schemas.md)
+7. [Einstellungen](einstellungen.md)
+8. [Hilfe bei Problemen](hilfe.md)
 
 ## Auf einen Blick
 

@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue';
 import Button from 'primevue/button';
 import ProgressBar from 'primevue/progressbar';
 import LaufDialog from '@/components/LaufDialog.vue';
-import { laufStatus, laufTitel, useLaeufeStore, type Lauf } from '@/stores/laeufe';
+import { istAnhebbar, istEinrichtbar, laufStatus, laufTitel, useLaeufeStore, type Lauf } from '@/stores/laeufe';
 import { useSicherungStore } from '@/stores/sicherung';
 import { formatBytes } from '@/utils/format';
 
@@ -27,7 +27,22 @@ const prozent = computed(() => {
 
 /** Zweite Zeile der Karte: das Wichtigste, alles Weitere steht im Dialog. */
 function kurztext(lauf: Lauf): string {
-  if (lauf.art === 'restore') return lauf.daten ? `aus ${lauf.quelle}` : (lauf.fehler?.fehler ?? '');
+  if (lauf.art === 'schema') {
+    if (lauf.vorgang === 'anlegen') return `Schule ${lauf.schulnummer}${lauf.schule ? ` · ${lauf.schule}` : ''} · Revision ${lauf.revision}`;
+    return lauf.hinweis ?? (lauf.sicherung ? 'vorher gesichert, Sicherungen bleiben erhalten' : 'ohne neue Sicherung, vorhandene bleiben erhalten');
+  }
+  if (lauf.art === 'restore') {
+    if (!lauf.daten) return lauf.fehler?.fehler ?? '';
+    if (istEinrichtbar(lauf) && !lauf.anhebenFehler) {
+      const stand = lauf.angehoben?.auf ?? lauf.stand?.revision;
+      return `am SVWS-Server noch nicht eingerichtet · Revision ${stand}${istAnhebbar(lauf) ? `, nicht angehoben (Server: ${lauf.stand?.serverRevision})` : ''}`;
+    }
+    if (lauf.angehoben) return `von Revision ${lauf.angehoben.von} auf ${lauf.angehoben.auf} angehoben · aus ${lauf.quelle}`;
+    if (lauf.anhebenFehler) return 'Anheben der Revision fehlgeschlagen';
+    const revision = lauf.stand?.revision;
+    if (istAnhebbar(lauf)) return `Revision ${revision}, nicht angehoben (Server: ${lauf.stand?.serverRevision}) · aus ${lauf.quelle}`;
+    return typeof revision === 'number' ? `Revision ${revision} · aus ${lauf.quelle}` : `aus ${lauf.quelle}`;
+  }
   const bytes = lauf.ergebnisse.reduce((summe, e) => summe + (e.daten?.bytes ?? 0), 0);
   if (lauf.ergebnisse.length === 1) {
     const [e] = lauf.ergebnisse;

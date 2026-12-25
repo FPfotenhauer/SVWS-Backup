@@ -18,6 +18,7 @@ const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { SCHEMA_MUSTER, istLokal, istErlaubtesZielschema } = require('./verbindung.cjs');
 const ablage = require('./ablage.cjs');
+const zip = require('./zip.cjs');
 const { freierName, legeAb } = require('./dump.cjs');
 
 /** Export großer Schemas dauert; solange der Server nichts sendet, wird so lange gewartet. */
@@ -35,6 +36,9 @@ const SCHEMALISTE_MAX = 4 * 1024 * 1024;
 const SCHEMALISTE_ZEITLIMIT_MS = 30 * 1000;
 /** Kurzes Zeitlimit für die Revisionsabfrage vor einer Sicherung (best effort). */
 const REVISION_ZEITLIMIT_MS = 5 * 1000;
+const EINRICHTEN_ZEITLIMIT_MS = 60 * 1000;
+/** Der Katalog enthält alle Schulen des Landes mit Adressen (mehrere MB). */
+const SCHULKATALOG_MAX = 64 * 1024 * 1024;
 
 /**
  * Wandelt die Antwort der Schemaliste in `[{name, revision, verdorben, inKonfiguration, deaktiviert}]`.
@@ -57,6 +61,26 @@ function leseSchemaliste(text) {
       inKonfiguration: e.isInConfig === true,
       deaktiviert: e.isDeactivated === true,
     }));
+}
+
+/** Neueste Revision, die der Server kennt (ohne Anmeldung abfragbar). */
+const SERVER_REVISION_PFAD = '/status/db/revision';
+
+/** Pfad zum Anheben eines Schemas auf die neueste Revision (Anmeldung mit dem MariaDB-Benutzer). */
+function anhebenPfad(schema) {
+  return `/api/schema/update/${encodeURIComponent(schema)}`;
+}
+
+/** Pfad zum Anlegen eines leeren Schemas in der aktuellen Revision (root-Rechte). */
+function anlegenPfad(schema) {
+  return `/api/schema/root/create/${encodeURIComponent(schema)}`;
+}
+const FEHLER_KEINE_ROOTRECHTE =
+  'Der Benutzer darf auf dem SVWS-Server keine Schemas anlegen oder einrichten. Erforderlich sind MariaDB-Administratorrechte (root-Rechte). Es wurde nichts verändert.';
+
+/** Pfad zum Aufnehmen eines bestehenden Schemas in die Konfiguration des Servers (root-Rechte). */
+function einrichtenPfad(schema) {
+  return `/api/schema/root/import/existing/${encodeURIComponent(schema)}`;
 }
 
 /** Pfad des Exports eines Schemas: SQLite-Datei oder ZIP mit der SQLite-Datei. */
@@ -150,20 +174,26 @@ function sqliteDateiname(schema, zeitpunkt, zip = false) {
 }
 
 /** Sendet die Anfrage und liefert die Antwort (Stream) oder wirft den Netzfehler. */
-function sendeAnfrage({ url, kennwortKopf, selbstsigniert, leerlaufMs, signal, accept = 'application/vnd.sqlite3' }) {
+function sendeAnfrage({ url, kennwortKopf, selbstsigniert, leerlaufMs, signal, accept = 'application/vnd.sqlite3', methode = 'GET', koerper = '' }) {
   return new Promise((aufloesen, ablehnen) => {
     const ziel = new URL(url);
     const modul = ziel.protocol === 'https:' ? https : http;
     const optionen = {
-      method: 'GET',
-      headers: { Authorization: kennwortKopf, Accept: accept, 'Accept-Encoding': 'identity' },
+      method: methode,
+      headers: {
+        ...(kennwortKopf ? { Authorization: kennwortKopf } : {}),
+        Accept: accept,
+        'Accept-Encoding': 'identity',
+        ...(methode === 'POST' ? { 'Content-Length': Buffer.byteLength(koerper) } : {}),
+        ...(koerper !== '' ? { 'Content-Type': 'application/json' } : {}),
+      },
       signal,
     };
     if (ziel.protocol === 'https:' && selbstsigniert) optionen.rejectUnauthorized = false;
     const anfrage = modul.request(ziel, optionen, aufloesen);
     anfrage.setTimeout(leerlaufMs, () => anfrage.destroy(Object.assign(new Error('Zeitüberschreitung'), { code: 'ETIMEDOUT' })));
     anfrage.once('error', ablehnen);
-    anfrage.end();
+    anfrage.end(koerper);
   });
 }
 
@@ -202,6 +232,21 @@ function schemaAusSqliteDateiname(name) {
   return treffer ? treffer[1] : null;
 }
 
+/** Revision aus der Tabelle `Schema_Status` einer SQLite-Sicherung; `null`, wenn sie sich nicht lesen lässt. */
+function leseSqliteRevision(pfad) {
+  let datenbank = null;
+  try {
+    const { DatabaseSync } = require('node:sqlite');
+    datenbank = new DatabaseSync(pfad, { readOnly: true });
+    const revision = Number(datenbank.prepare('SELECT Revision AS revision FROM Schema_Status LIMIT 1').get()?.revision ?? Number.NaN);
+    return Number.isInteger(revision) && revision >= 0 ? revision : null;
+  } catch {
+    return null; // Die Revision ist nur eine Zusatzangabe; über die Gültigkeit der Datei entscheidet der Server.
+  } finally {
+    datenbank?.close();
+  }
+}
+
 /**
  * Prüft eine Datei für den SQLite-Import, ohne etwas zu verändern.
  * @returns {Promise<{ok: true, daten: {pfad: string, bytes: number, art: 'sqlite' | 'zip'}} | {ok: false, fehler: string}>}
@@ -216,13 +261,35 @@ async function pruefeSqliteDatei(pfad) {
     if (!stat.isFile() || stat.size === 0) return { ok: false, fehler: 'Die Datei ist leer oder keine normale Datei.' };
     const kopf = Buffer.alloc(SQLITE_KOPF.length);
     await handle.read(kopf, 0, kopf.length, 0);
-    if (istSqliteKopf(kopf)) return { ok: true, daten: { pfad, bytes: stat.size, art: 'sqlite' } };
-    if (kopf.subarray(0, ZIP_KOPF.length).equals(ZIP_KOPF)) return { ok: true, daten: { pfad, bytes: stat.size, art: 'zip' } };
+    if (istSqliteKopf(kopf)) return { ok: true, daten: { pfad, bytes: stat.size, art: 'sqlite', revision: leseSqliteRevision(pfad) } };
+    if (kopf.subarray(0, ZIP_KOPF.length).equals(ZIP_KOPF)) return { ok: true, daten: { pfad, bytes: stat.size, art: 'zip', revision: null } };
     return { ok: false, fehler: 'Die Datei ist keine SQLite-Datenbank (und kein ZIP-Archiv).' };
   } catch (e) {
     return { ok: false, fehler: `Die Datei kann nicht gelesen werden: ${e.message}` };
   } finally {
     await handle?.close();
+  }
+}
+
+/**
+ * Prüft ein ZIP-Archiv mit einer SQLite-Datenbank. Es wird dafür vorübergehend entpackt; nur so lassen sich Inhalt und
+ * Revision feststellen.
+ */
+async function pruefeSqliteZip(pfad) {
+  const r = await zip.findeSicherung(pfad);
+  if (!r.ok) return r;
+  if (r.daten.art !== 'sqlite') return { ok: false, fehler: 'Das ZIP-Archiv enthält einen SQL-Dump und keine SQLite-Sicherung.' };
+  let entpackt;
+  try {
+    entpackt = await zip.entpacke(pfad, r.daten.eintrag, { name: 'sicherung.sqlite' });
+    const inhalt = await pruefeSqliteDatei(entpackt.pfad);
+    if (!inhalt.ok) return { ok: false, fehler: `Im ZIP-Archiv: ${inhalt.fehler}` };
+    const { size } = await fsp.stat(pfad);
+    return { ok: true, daten: { pfad, bytes: size, art: 'zip', revision: inhalt.daten.revision } };
+  } catch (e) {
+    return { ok: false, fehler: String(e.code ?? '').startsWith('Z_') ? 'Das ZIP-Archiv ist beschädigt.' : `Das ZIP-Archiv kann nicht entpackt werden: ${e.message}` };
+  } finally {
+    await entpackt?.loeschen();
   }
 }
 
@@ -283,6 +350,17 @@ function uebersetzeImportFehler(status, antwort, kennwort, benutzerKennwort) {
   if (status >= 300 && status < 400) return `Der Server leitet weiter (${status}). Weiterleitungen werden nicht befolgt. Bitte die endgültige Adresse eintragen.`;
   if (status === 500) return `Der Import auf dem SVWS-Server ist fehlgeschlagen${detail ? `: ${detail}` : '.'}`;
   return `Unerwartete Antwort des SVWS-Servers (${status})${detail ? `: ${detail}` : '.'}`;
+}
+
+/** Meldung zu einer fehlgeschlagenen Anhebung. */
+function uebersetzeAnhebenFehler(status, antwort, kennwort) {
+  if (status === 401) return 'Der SVWS-Server hat die Anmeldung abgelehnt. Das Schema wurde nicht verändert.';
+  if (status === 403) return 'Der Benutzer darf das Schema auf dem SVWS-Server nicht anheben. Es wurde nicht verändert.';
+  if (status === 400) return 'Der Server kann dieses Schema nicht anheben (keine gültige Revision). Es wurde nicht verändert.';
+  if (status === 404) return 'Der Server kennt das Schema oder die Funktion zum Anheben nicht (404).';
+  if (status === 503) return 'Das Schema ist auf dem SVWS-Server gerade gesperrt oder deaktiviert. Bitte später erneut versuchen.';
+  const detail = fehlerAusLog(antwort.log, kennwort);
+  return `Das Anheben ist fehlgeschlagen (${status})${detail ? `: ${detail}` : '.'} Das Schema kann teilweise verändert sein; im Zweifel die Sicherung erneut einspielen.`;
 }
 
 /**
@@ -557,12 +635,24 @@ function erzeugeSqlitedienst({
     const beginn = Date.now();
     const melde = (phase, extra = {}) => onFortschritt({ phase, dauerMs: Date.now() - beginn, ...extra });
     let sicherung = null;
+    let entpackt = null;
     const geheim = [zugang.kennwort, benutzer.daten.kennwort];
     const sauber = (text) => geheim.reduce((t, g) => (g ? t.split(g).join('***') : t), String(text));
     try {
       melde('pruefen');
-      const datei = await pruefeSqliteDatei(quelle);
+      let datei = await pruefeSqliteDatei(quelle);
       if (!datei.ok) return fehler(datei.fehler);
+      let hochladen = quelle;
+      if (datei.daten.art === 'zip') {
+        // SVWS-Server bis mindestens 1.5.1 nehmen keine Archive an, neuere nur mit genau einer Datei `*.sqlite`.
+        const inhalt = await zip.findeSicherung(quelle);
+        if (!inhalt.ok) return fehler(inhalt.fehler);
+        if (inhalt.daten.art !== 'sqlite') return fehler('Das ZIP-Archiv enthält einen SQL-Dump und keine SQLite-Sicherung.');
+        entpackt = await zip.entpacke(quelle, inhalt.daten.eintrag, { name: 'sicherung.sqlite', signal: steuerung.signal });
+        hochladen = entpackt.pfad;
+        datei = await pruefeSqliteDatei(hochladen);
+        if (!datei.ok) return fehler(datei.fehler);
+      }
 
       const info = await verbindung.schemaInfo(schema);
       if (!info.ok) return fehler(info.fehler);
@@ -599,7 +689,7 @@ function erzeugeSqlitedienst({
       if (abgebrochen) return fehler('Abgebrochen.', { abgebrochen: true, sicherung });
 
       const boundary = `----svwsbackup${crypto.randomBytes(12).toString('hex')}`;
-      const { kopf, fuss } = baueMultipart(boundary, path.basename(quelle), benutzer.daten.benutzer, benutzer.daten.kennwort);
+      const { kopf, fuss } = baueMultipart(boundary, path.basename(hochladen), benutzer.daten.benutzer, benutzer.daten.kennwort);
       let letzte = 0;
       const url = `${adresse.daten.url}${importPfad(schema)}`;
       const kopfzeile = `Basic ${Buffer.from(`${zugang.benutzer}:${zugang.kennwort}`, 'utf8').toString('base64')}`;
@@ -611,7 +701,7 @@ function erzeugeSqlitedienst({
           url,
           kopfzeile,
           selbstsigniert: server().selbstsigniert,
-          quelle,
+          quelle: hochladen,
           groesse: datei.daten.bytes,
           kopf,
           fuss,
@@ -655,8 +745,10 @@ function erzeugeSqlitedienst({
       if (art === 'neu') angelegt.add(schema);
       return fehler(text, { schemaUnvollstaendig: true, schema, neuAngelegt: art === 'neu', sicherung });
     } catch (e) {
+      if (abgebrochen) return fehler('Abgebrochen. Es wurde nichts verändert.', { abgebrochen: true, sicherung });
       return fehler(`Die Wiederherstellung ist fehlgeschlagen: ${sauber(e?.message ?? e)}`, { sicherung });
     } finally {
+      await entpackt?.loeschen();
       laufend = null;
     }
   }
@@ -708,6 +800,264 @@ function erzeugeSqlitedienst({
     }
   }
 
+  /** Neueste Revision, die der SVWS-Server kennt; `null` ohne Adresse oder bei einem Fehler. */
+  async function serverRevision() {
+    const adresse = pruefeServerUrl(server().url);
+    if (!adresse.ok) return null;
+    const steuerung = new AbortController();
+    const zeitgeber = setTimeout(() => steuerung.abort(), REVISION_ZEITLIMIT_MS);
+    try {
+      const antwort = await sendeAnfrage({
+        url: `${adresse.daten.url}${SERVER_REVISION_PFAD}`,
+        accept: 'application/json',
+        selbstsigniert: server().selbstsigniert,
+        leerlaufMs: REVISION_ZEITLIMIT_MS,
+        signal: steuerung.signal,
+      });
+      const text = (await leseKurz(antwort, FEHLERTEXT_MAX)).trim();
+      return antwort.statusCode === 200 && /^\d+$/.test(text) ? Number(text) : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(zeitgeber);
+    }
+  }
+
+  /**
+   * Lässt den SVWS-Server ein Schema auf seine neueste Revision anheben. Nicht umkehrbar und nicht abbrechbar: Der
+   * Server arbeitet auch nach einer getrennten Verbindung weiter. Ob es gelungen ist, sagt die Revision im Schema.
+   */
+  async function anheben(schema) {
+    if (laufend !== null) return fehler('Es läuft bereits ein Vorgang.');
+    const zugang = sitzung();
+    if (zugang === null) return fehler('Nicht angemeldet.');
+    if (verbindung === null || !istErlaubtesZielschema(schema)) return fehler('Ungültiger oder gesperrter Schemaname.');
+    const adresse = pruefeServerUrl(server().url);
+    if (!adresse.ok) return fehler(`${adresse.fehler} Sie wird in den Einstellungen eingetragen.`);
+    laufend = { abbrechen: () => undefined };
+    try {
+      const vorher = await verbindung.schemaRevision(schema);
+      if (!vorher.ok) return fehler(vorher.fehler);
+      if (vorher.daten.revision === null) return fehler('Das Schema hat keine SVWS-Revision und kann nicht angehoben werden.');
+      let antwort;
+      let text;
+      try {
+        antwort = await sendeAnfrage({
+          url: `${adresse.daten.url}${anhebenPfad(schema)}`,
+          methode: 'POST',
+          accept: 'application/json',
+          kennwortKopf: `Basic ${Buffer.from(`${zugang.benutzer}:${zugang.kennwort}`, 'utf8').toString('base64')}`,
+          selbstsigniert: server().selbstsigniert,
+          leerlaufMs: importLeerlaufMs,
+        });
+        text = await leseKurz(antwort, ANTWORT_MAX);
+      } catch (e) {
+        return fehler(`${uebersetzeNetzfehler(e, zugang.kennwort)} Ob das Schema angehoben wurde, ist unklar.`);
+      }
+      const log = leseImportAntwort(text);
+      if (antwort.statusCode !== 200 || log.erfolg === false) return fehler(uebersetzeAnhebenFehler(antwort.statusCode, log, zugang.kennwort));
+      const nachher = await verbindung.schemaRevision(schema);
+      if (!nachher.ok) return fehler(`Der Server meldet Erfolg, die Revision konnte aber nicht geprüft werden: ${nachher.fehler}`);
+      if (nachher.daten.revision === null || nachher.daten.revision <= vorher.daten.revision) {
+        return fehler(`Der Server hat das Schema nicht angehoben, es bleibt bei Revision ${vorher.daten.revision}.`);
+      }
+      return { ok: true, daten: { schema, von: vorher.daten.revision, auf: nachher.daten.revision } };
+    } finally {
+      laufend = null;
+    }
+  }
+
+  /** Anfragen an den SVWS-Server mit den Zugangsdaten der Sitzung; liefert Status und (gekürzten) Text. */
+  function serverZugriff(zugang, basis) {
+    return async (pfad, { koerper = null, methode = koerper ? 'POST' : 'GET', leerlauf = EINRICHTEN_ZEITLIMIT_MS, max = FEHLERTEXT_MAX } = {}) => {
+      const antwort = await sendeAnfrage({
+        url: `${basis}${pfad}`,
+        methode,
+        koerper: koerper ? JSON.stringify(koerper) : '',
+        accept: 'application/json',
+        kennwortKopf: `Basic ${Buffer.from(`${zugang.benutzer}:${zugang.kennwort}`, 'utf8').toString('base64')}`,
+        selbstsigniert: server().selbstsigniert,
+        leerlaufMs: leerlauf,
+      });
+      return { status: antwort.statusCode, text: (await leseKurz(antwort, max)).trim() };
+    };
+  }
+
+  const kontoKoerper = (konto) => ({ user: konto.benutzer, password: konto.kennwort });
+
+  /**
+   * Prüft den Datenbankbenutzer eines Schemas, bevor der Server etwas verändert: Ein vorhandener braucht sein richtiges
+   * Kennwort. Liefert eine Fehlermeldung oder `null`.
+   */
+  async function pruefeKonto(rufe, konto) {
+    const ablehnung = (status) =>
+      status === 401 || status === 403 ? FEHLER_KEINE_ROOTRECHTE : `Der Datenbankbenutzer konnte nicht geprüft werden (${status}). Es wurde nichts verändert.`;
+    const existiert = await rufe(`/api/schema/root/user/${encodeURIComponent(konto.benutzer)}/exists`);
+    if (existiert.status !== 200 || !/^(true|false)$/.test(existiert.text)) return ablehnung(existiert.status);
+    if (existiert.text === 'false') {
+      // Der Server setzt das Kennwort ungeschützt in sein SQL ein; diese Zeichen würden den Befehl verändern.
+      return /['\\]/.test(konto.kennwort) ? 'Das Kennwort eines neuen Datenbankbenutzers darf weder \' noch \\ enthalten. Es wurde nichts verändert.' : null;
+    }
+    const passt = await rufe('/api/schema/root/user/checkpwd', { koerper: kontoKoerper(konto) });
+    if (passt.status !== 200) return ablehnung(passt.status);
+    return passt.text === 'true' ? null : `Den Datenbankbenutzer „${konto.benutzer}“ gibt es schon, das Kennwort stimmt aber nicht. Es wurde nichts verändert.`;
+  }
+
+  /**
+   * Prüft vor dem Anlegen, ohne etwas zu verändern: Name frei, root-Rechte am Server, dieselbe Datenbank, Kennwort des
+   * Datenbankbenutzers. Netzfehler kommen als Ergebnis zurück.
+   */
+  async function pruefeNeuanlage({ schema, benutzer, kennwort }) {
+    const zugang = sitzung();
+    if (zugang === null) return fehler('Nicht angemeldet.');
+    if (verbindung === null || !istErlaubtesZielschema(schema)) return fehler('Ungültiger oder gesperrter Schemaname.');
+    const konto = pruefeSchemaBenutzer(benutzer, kennwort);
+    if (!konto.ok) return fehler(konto.fehler);
+    const adresse = pruefeServerUrl(server().url);
+    if (!adresse.ok) return fehler(`${adresse.fehler} Sie wird in den Einstellungen eingetragen.`);
+    const unveraendert = 'Es wurde nichts verändert.';
+    try {
+      const [vorhanden, beimServer] = await Promise.all([verbindung.schemata(), svwsSchemata()]);
+      if (!vorhanden.ok) return fehler(`${vorhanden.fehler} ${unveraendert}`);
+      if (!beimServer.ok) return fehler(`${beimServer.fehler} ${unveraendert}`);
+      const namen = new Set(vorhanden.daten.map((e) => e.name.toLowerCase()));
+      if (namen.has(schema.toLowerCase())) return fehler(`Ein Schema mit diesem Namen gibt es schon. ${unveraendert}`);
+      // Kennt der Server Schemas, die hier fehlen, würde er in einer anderen Datenbank anlegen.
+      if (beimServer.daten.some((e) => !namen.has(e.name.toLowerCase()))) {
+        return fehler(`Der SVWS-Server nutzt offenbar eine andere Datenbank als die angemeldete. ${unveraendert}`);
+      }
+      const kontoFehler = await pruefeKonto(serverZugriff(zugang, adresse.daten.url), konto.daten);
+      return kontoFehler === null ? { ok: true, daten: {} } : fehler(kontoFehler);
+    } catch (e) {
+      return fehler(`${bereinige(uebersetzeNetzfehler(e, zugang.kennwort), konto.daten.kennwort)} ${unveraendert}`);
+    }
+  }
+
+  /** Name der Schule laut Katalog des Servers. `bekannt` ist `false`, wenn der Katalog sie sicher nicht enthält. */
+  async function sucheSchule(rufe, schulnummer) {
+    const { status, text } = await rufe('/api/schema/liste/kataloge/schulen', { max: SCHULKATALOG_MAX });
+    let katalog = null;
+    try {
+      katalog = status === 200 ? JSON.parse(text) : null;
+    } catch {
+      // Ohne lesbaren Katalog entscheidet der Server beim Initialisieren.
+    }
+    if (!Array.isArray(katalog) || katalog.length === 0) return { bekannt: true, name: null };
+    const schule = katalog.find((e) => Number(e?.SchulNr) === Number(schulnummer));
+    const name = [schule?.ABez1, schule?.ABez2, schule?.ABez3].filter((t) => typeof t === 'string' && t.trim() !== '').join(' ') || schule?.KurzBez;
+    return { bekannt: schule !== undefined, name: name ? String(name) : null };
+  }
+
+  /** Legt über den SVWS-Server ein SVWS-Schema in der aktuellen Revision an und trägt die Schule ein (ADR 0013). */
+  async function anlegen({ schema, benutzer, kennwort, schulnummer }) {
+    if (laufend !== null) return fehler('Es läuft bereits ein Vorgang.');
+    if (typeof schulnummer !== 'string' || !/^\d{6}$/.test(schulnummer)) return fehler('Die Schulnummer muss aus sechs Ziffern bestehen.');
+    laufend = { abbrechen: () => undefined };
+    let gesendet = false;
+    const zugang = sitzung();
+    try {
+      const vorab = await pruefeNeuanlage({ schema, benutzer, kennwort });
+      if (!vorab.ok) return vorab;
+      const konto = pruefeSchemaBenutzer(benutzer, kennwort).daten;
+      const rufe = serverZugriff(zugang, pruefeServerUrl(server().url).daten.url);
+      const schule = await sucheSchule(rufe, schulnummer);
+      if (!schule.bekannt) return fehler(`Der SVWS-Server kennt keine Schule mit der Schulnummer ${schulnummer}. Es wurde nichts verändert.`);
+
+      gesendet = true;
+      const antwort = await rufe(anlegenPfad(schema), { koerper: kontoKoerper(konto), leerlauf: importLeerlaufMs, max: ANTWORT_MAX });
+      if (antwort.status === 401 || antwort.status === 403) return fehler(FEHLER_KEINE_ROOTRECHTE);
+      const log = leseImportAntwort(antwort.text);
+      const nachher = await verbindung.schemaRevision(schema);
+      if (antwort.status !== 200 || log.erfolg !== true) {
+        const info = await verbindung.schemaInfo(schema);
+        const rest = !info.ok ? 'Ob es teilweise angelegt wurde, ist unklar.' : info.daten.existiert ? 'Es wurde nur unvollständig angelegt und sollte gelöscht werden.' : 'Es wurde nicht angelegt.';
+        const detail = fehlerAusLog(log.log, zugang.kennwort, konto.kennwort);
+        return fehler(`Der SVWS-Server konnte das Schema nicht anlegen (${antwort.status})${detail ? `: ${detail}` : '.'} ${rest}`);
+      }
+      if (!nachher.ok || nachher.daten.revision === null) {
+        return fehler('Der Server meldet Erfolg, das Schema ist in der angemeldeten Datenbank aber nicht zu finden. Nutzt der SVWS-Server eine andere Datenbank?');
+      }
+
+      const init = await rufe(`/api/schema/create/${encodeURIComponent(schema)}/init/${schulnummer}`, { methode: 'POST', leerlauf: importLeerlaufMs });
+      if (init.status !== 200) {
+        const detail = bereinige(bereinige(init.text, konto.kennwort), zugang.kennwort);
+        return fehler(
+          `Das Schema wurde angelegt, die Schule ${schulnummer} aber nicht eingetragen (${init.status})${detail !== '' && !/^[<{]/.test(detail) ? `: ${detail}` : '.'} Das Schema ist noch leer. Bitte über „Schema löschen“ entfernen und erneut anlegen.`,
+        );
+      }
+      return { ok: true, daten: { schema, revision: nachher.daten.revision, schulnummer, schule: schule.name } };
+    } catch (e) {
+      const text = bereinige(uebersetzeNetzfehler(e, zugang?.kennwort), kennwort);
+      return fehler(`${text} ${gesendet ? 'Ob das Schema vollständig angelegt wurde, ist unklar.' : 'Es wurde nichts verändert.'}`);
+    } finally {
+      laufend = null;
+    }
+  }
+
+  /** Entfernt den Eintrag eines bereits gelöschten Schemas aus der Konfiguration des SVWS-Servers; die Datenbank bleibt unberührt. */
+  async function ausKonfigurationEntfernen(schema) {
+    const zugang = sitzung();
+    const adresse = pruefeServerUrl(server().url);
+    if (zugang === null || !adresse.ok || !istErlaubtesZielschema(schema)) return fehler('Der SVWS-Server ist nicht erreichbar.');
+    try {
+      const { status } = await serverZugriff(zugang, adresse.daten.url)(`/api/privileged/config/schema/${encodeURIComponent(schema)}/remove`, { methode: 'POST' });
+      return status === 204 || status === 200 ? { ok: true, daten: {} } : fehler(`Unerwartete Antwort des SVWS-Servers (${status}).`);
+    } catch (e) {
+      return fehler(uebersetzeNetzfehler(e, zugang.kennwort));
+    }
+  }
+
+  /**
+   * Nimmt ein bestehendes Schema in die Konfiguration des SVWS-Servers auf. Der Server legt den Datenbankbenutzer an,
+   * falls es ihn nicht gibt. Bei einem vorhandenen Benutzer vergibt er die Rechte, bevor er das Kennwort prüft; deshalb
+   * wird es hier vorab geprüft, damit ein Tippfehler nichts verändert.
+   */
+  async function einrichten({ schema, benutzer, kennwort }) {
+    if (laufend !== null) return fehler('Es läuft bereits ein Vorgang.');
+    const zugang = sitzung();
+    if (zugang === null) return fehler('Nicht angemeldet.');
+    if (!istErlaubtesZielschema(schema)) return fehler('Ungültiger oder gesperrter Schemaname.');
+    const konto = pruefeSchemaBenutzer(benutzer, kennwort);
+    if (!konto.ok) return fehler(konto.fehler);
+    const adresse = pruefeServerUrl(server().url);
+    if (!adresse.ok) return fehler(`${adresse.fehler} Sie wird in den Einstellungen eingetragen.`);
+
+    const sauber = (text) => bereinige(bereinige(text, konto.daten.kennwort), zugang.kennwort);
+    const rufe = serverZugriff(zugang, adresse.daten.url);
+    const eintrag = async () => {
+      const liste = await svwsSchemata();
+      return liste.ok ? { ok: true, daten: liste.daten.find((e) => e.name.toLowerCase() === schema.toLowerCase()) ?? null } : liste;
+    };
+    const unveraendert = 'Es wurde nichts verändert.';
+
+    laufend = { abbrechen: () => undefined };
+    let gesendet = false;
+    try {
+      const vorher = await eintrag();
+      if (!vorher.ok) return fehler(`${vorher.fehler} ${unveraendert}`);
+      if (vorher.daten === null) return fehler(`Der SVWS-Server findet das Schema „${schema}“ nicht. Nutzt er dieselbe Datenbank? ${unveraendert}`);
+      if (vorher.daten.inKonfiguration) return { ok: true, daten: { schema } };
+
+      const kontoFehler = await pruefeKonto(rufe, konto.daten);
+      if (kontoFehler !== null) return fehler(kontoFehler);
+
+      gesendet = true;
+      const antwort = await rufe(einrichtenPfad(schema), { koerper: kontoKoerper(konto.daten) });
+      if (antwort.status !== 204 && antwort.status !== 200) {
+        if (antwort.status === 401 || antwort.status === 403) return fehler(FEHLER_KEINE_ROOTRECHTE);
+        const detail = sauber(antwort.text);
+        return fehler(`Der SVWS-Server konnte das Schema nicht einrichten (${antwort.status})${detail !== '' && !detail.startsWith('<') ? `: ${detail}` : '.'}`);
+      }
+      const nachher = await eintrag();
+      if (nachher.ok && !nachher.daten?.inKonfiguration) return fehler('Der Server meldet Erfolg, das Schema steht aber nicht in seiner Konfiguration.');
+      return { ok: true, daten: { schema } };
+    } catch (e) {
+      return fehler(`${sauber(uebersetzeNetzfehler(e, zugang.kennwort))} ${gesendet ? 'Ob das Schema eingerichtet wurde, ist unklar.' : unveraendert}`);
+    } finally {
+      laufend = null;
+    }
+  }
+
   /** Löscht ein Schema, das ein fehlgeschlagener Import neu angelegt hat. Sonst nichts. */
   async function loescheAngelegtesSchema(schema) {
     if (typeof schema !== 'string' || !angelegt.has(schema)) {
@@ -724,6 +1074,12 @@ function erzeugeSqlitedienst({
     importieren,
     svwsSchemata,
     revisionFuer,
+    serverRevision,
+    anheben,
+    einrichten,
+    pruefeNeuanlage,
+    anlegen,
+    ausKonfigurationEntfernen,
     loescheAngelegtesSchema,
     abbrechen: () => laufend?.abbrechen(),
     istBeschaeftigt: () => laufend !== null,
@@ -733,6 +1089,7 @@ function erzeugeSqlitedienst({
 module.exports = {
   leseSchemaliste,
   exportPfad,
+  anhebenPfad,
   pruefeServerUrl,
   uebersetzeHttpFehler,
   uebersetzeNetzfehler,
@@ -743,6 +1100,7 @@ module.exports = {
   istSqliteSicherung,
   schemaAusSqliteDateiname,
   pruefeSqliteDatei,
+  pruefeSqliteZip,
   pruefeSchemaBenutzer,
   baueMultipart,
   uebersetzeImportFehler,

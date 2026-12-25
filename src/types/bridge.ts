@@ -79,13 +79,13 @@ export interface SicherungsDatei {
   geaendert: number;
   /** Aus dem Dateinamen abgeleiteter Schemaname, sonst `null`. */
   schema: string | null;
-  /** Format der Datei: SQL-Dump (ggf. gzip) oder SQLite-Datenbank bzw. ZIP (über die API des SVWS-Servers). */
+  /** Format der Datei: SQL-Dump (ggf. gzip oder ZIP) oder SQLite-Datenbank bzw. ZIP (über die API des SVWS-Servers). */
   format: SicherungsFormat;
   /** Metadaten aus der Datei `<Sicherung>.meta.json`; `null` bei älteren oder fremden Sicherungen. */
   meta: SicherungsMeta | null;
 }
 
-export type SicherungsFormat = 'sql' | 'sql.gz' | 'sqlite' | 'zip';
+export type SicherungsFormat = 'sql' | 'sql.gz' | 'sql.zip' | 'sqlite' | 'zip';
 
 /** Metadaten einer Sicherung (ADR 0012); enthalten nie Zugangsdaten. */
 export interface SicherungsMeta {
@@ -111,6 +111,10 @@ export interface SicherungsMeta {
 export interface DateiPruefung {
   pfad: string;
   bytes: number;
+  /** Aus der Datei gelesene Revision des SVWS-Schemas; `null`, wenn nicht lesbar (z. B. ZIP). */
+  revision?: number | null;
+  /** Neueste Revision, die der SVWS-Server kennt; `null`, wenn er nicht erreichbar ist. */
+  serverRevision?: number | null;
   /** Prüfsumme gegen die Metadaten: `ok`, `unbekannt` (keine Metadaten). Eine Abweichung ist ein Fehler. */
   pruefsumme?: 'ok' | 'unbekannt';
   /** Schema, aus dem der SQL-Dump stammt (Kopfzeile `-- Database:`), falls erkennbar. */
@@ -123,6 +127,54 @@ export interface DateiPruefung {
   komprimiert: boolean;
 }
 
+/** Revision eines wiederhergestellten Schemas im Vergleich zum SVWS-Server. */
+export interface RevisionsStand {
+  /** `null`: kein SVWS-Schema. */
+  revision: number | null;
+  verdorben: boolean;
+  /** Neueste Revision, die der SVWS-Server kennt; `null`, wenn er nicht erreichbar ist. */
+  serverRevision: number | null;
+  /** Steht das Schema in der Konfiguration des SVWS-Servers? `null`, wenn das nicht feststellbar ist. */
+  eingerichtet: boolean | null;
+}
+
+export interface Anhebung {
+  schema: string;
+  von: number;
+  auf: number;
+}
+
+/** Woraus ein neues Schema entsteht: leer mit Schulnummer, SQLite-Backup oder MariaDB-Dump. */
+export type AnlegeWeg = 'schulnummer' | 'sqlite' | 'dump';
+
+export interface SchemaAnlage {
+  weg: AnlegeWeg;
+  schema: string;
+  benutzer: string;
+  kennwort: string;
+  schulnummer?: string;
+  /** Pfad der Sicherung; nur Dateien, die der Hauptprozess selbst angeboten hat. */
+  quelle?: string;
+}
+
+export type SchemaAnlageErgebnis =
+  | { weg: 'schulnummer'; schema: string; revision: number; schulnummer: string; /** Name laut Schulkatalog. */ schule: string | null }
+  | { weg: 'sqlite' | 'dump'; ergebnis: RestoreErgebnis; /** Eingespielt, aber nicht am SVWS-Server eingerichtet. */ einrichtenFehler: string | null };
+
+/** Fortschritt beim Löschen eines Schemas: erst die Sicherung (falls gewünscht), dann das Löschen. */
+export interface SchemaFortschritt {
+  phase: 'sichern' | 'loeschen';
+  bytesGelesen?: number;
+}
+
+export interface SchemaLoeschung {
+  schema: string;
+  /** Pfad der vor dem Löschen angelegten Sicherung, sonst `null`. */
+  sicherung: string | null;
+  /** Was am SVWS-Server noch zu tun ist, sonst `null`. */
+  hinweis: string | null;
+}
+
 export interface ZielInfo {
   existiert: boolean;
   tabellen: number;
@@ -132,7 +184,7 @@ export interface ZielInfo {
 }
 
 /** `serverImport`: Die Datei ist beim SVWS-Server, der das Schema anlegt und die Daten übernimmt. */
-export type RestorePhase = 'pruefen' | 'sicherheitssicherung' | 'vorbereiten' | 'einspielen' | 'serverImport';
+export type RestorePhase = 'pruefen' | 'sicherheitssicherung' | 'vorbereiten' | 'einspielen' | 'serverImport' | 'einrichten';
 
 export interface RestoreFortschritt {
   phase: RestorePhase;
@@ -236,6 +288,20 @@ export interface SvwsBackupBridge {
     schemaBenutzer?: string;
     schemaKennwort?: string;
   }): Promise<Ergebnis<RestoreErgebnis, RestoreFehlerDetails>>;
+  restoreRevision(schema: string): Promise<Ergebnis<RevisionsStand>>;
+  /** Hebt ein in dieser Sitzung wiederhergestelltes Schema über den SVWS-Server auf dessen neueste Revision an. */
+  restoreAnheben(schema: string): Promise<Ergebnis<Anhebung>>;
+  /** Nimmt ein in dieser Sitzung wiederhergestelltes Schema in die Konfiguration des SVWS-Servers auf. */
+  restoreEinrichten(eingabe: { schema: string; benutzer: string; kennwort: string }): Promise<Ergebnis<{ schema: string }>>;
+  /** Dateiauswahl für ein neues Schema aus einer Sicherung; `null`, wenn abgebrochen. */
+  schemaDateiWaehlen(weg: AnlegeWeg): Promise<SicherungsDatei | null>;
+  /** Legt ein neues Schema an und richtet es am SVWS-Server ein. Fortschritt über `beiRestoreFortschritt`. */
+  schemaAnlegen(eingabe: SchemaAnlage): Promise<Ergebnis<SchemaAnlageErgebnis, RestoreFehlerDetails>>;
+  /** Löscht ein Schema aus der Datenbank; Sicherungsdateien bleiben. `bestaetigung` muss der Schemaname sein. */
+  schemaLoeschen(eingabe: { schema: string; bestaetigung: string; sicherung: boolean }): Promise<Ergebnis<SchemaLoeschung, { sicherung?: string | null }>>;
+  /** Bricht das Anlegen aus einer Sicherung oder die Sicherung vor dem Löschen ab. */
+  schemaAbbrechen(): Promise<void>;
+  beiSchemaFortschritt(rueckruf: (fortschritt: SchemaFortschritt) => void): () => void;
   restoreAbbrechen(): Promise<void>;
   restoreNeuesSchemaLoeschen(schema: string): Promise<Ergebnis<{ schema: string }>>;
   beiRestoreFortschritt(rueckruf: (fortschritt: RestoreFortschritt) => void): () => void;

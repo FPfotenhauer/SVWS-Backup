@@ -47,6 +47,7 @@ const ausgewaehlteNamen = computed(() => auswahl.value.map((s) => s.name));
 async function abmelden(): Promise<void> {
   sicherung.zuruecksetzen();
   restore.schliessen();
+  restore.rueckfragenVerwerfen();
   await sitzung.abmelden();
 }
 </script>

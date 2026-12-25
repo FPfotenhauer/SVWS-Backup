@@ -28,7 +28,7 @@ Erzeugt eine vollständige SQL-Datei mit Tabellen, Daten, Sichten, Triggern, Pro
 Lädt eine SQLite-Sicherung vom SVWS-Server herunter. Das Programm braucht dafür die
 **Adresse des SVWS-Servers** in den [Einstellungen](einstellungen.md). Angemeldet wird dabei mit Ihrem MariaDB-Benutzer.
 
-- **Als ZIP-Archiv speichern** erzeugt statt `.sqlite` eine `.zip`. Beide Formen kann der Server wieder einlesen.
+- **Als ZIP-Archiv speichern** erzeugt statt `.sqlite` eine `.zip`. Beide Formen lassen sich wieder einspielen.
 - Die **Revision** der Datenbank wird mit abgelegt.
 
 ## Wo liegen die Sicherungen?

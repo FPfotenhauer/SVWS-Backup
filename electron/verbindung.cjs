@@ -232,6 +232,24 @@ function erzeugeVerbindungsdienst({ driver }) {
     });
   }
 
+  /**
+   * Revision eines SVWS-Schemas aus seiner Tabelle `Schema_Status`. `revision` ist `null`, wenn es kein SVWS-Schema ist.
+   */
+  function schemaRevision(name) {
+    if (!istErlaubtesZielschema(name)) return Promise.resolve({ ok: false, fehler: 'Ungültiger oder gesperrter Schemaname.' });
+    return mitSitzung(async (verbindung) => {
+      // Die Schreibweise des Tabellennamens hängt von `lower_case_table_names` ab.
+      const tabelle = await verbindung.query(
+        "SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND LOWER(TABLE_NAME) = 'schema_status'",
+        [name],
+      );
+      if (tabelle.length === 0) return { revision: null, verdorben: false };
+      const zeilen = await verbindung.query(`SELECT Revision AS revision, IsTainted AS verdorben FROM ${bezeichner(name)}.\`${tabelle[0].name}\` LIMIT 1`);
+      const revision = Number(zeilen[0]?.revision ?? Number.NaN);
+      return { revision: Number.isInteger(revision) && revision >= 0 ? revision : null, verdorben: Number(zeilen[0]?.verdorben) === 1 };
+    });
+  }
+
   /** Legt ein neues, leeres Schema an. Schlägt fehl, wenn es das Schema schon gibt. (Schreibend, nur Restore.) */
   function schemaAnlegen(name) {
     return mitSitzung(async (verbindung) => {
@@ -267,7 +285,7 @@ function erzeugeVerbindungsdienst({ driver }) {
     return sitzung;
   }
 
-  return { verbinden, schemata, schemaInfo, schemaAnlegen, schemaLeeren, schemaLoeschen, abmelden, aktuelleSitzung };
+  return { verbinden, schemata, schemaInfo, schemaRevision, schemaAnlegen, schemaLeeren, schemaLoeschen, abmelden, aktuelleSitzung };
 }
 
 module.exports = { SYSTEMSCHEMAS, SCHEMA_MUSTER, istErlaubtesZielschema, bezeichner, istLokal, pruefeAnmeldedaten, pruefeDatenbankServer, uebersetzeFehler, erzeugeVerbindungsdienst };
