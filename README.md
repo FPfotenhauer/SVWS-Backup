@@ -17,7 +17,7 @@ Voraussetzungen: Node.js 24, npm, MariaDB-Client (`mariadb-dump`, `mariadb`) im 
 ```bash
 npm install
 npm run dev            # nur die Oberfläche im Browser (ohne Electron-Funktionen)
-npm run electron:dev   # Electron mit Vite-Dev-Server (zweites Terminal: npm run dev)
+npm run electron:dev   # startet Vite und Electron gemeinsam
 npm run electron:start # Build + Electron aus dist/
 npm run typecheck
 npm test

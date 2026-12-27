@@ -12,7 +12,7 @@
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "electron:dev": "SVWS_BACKUP_DEV=1 electron . --no-sandbox --ozone-platform=x11",
+    "electron:dev": "node scripts/electron-dev.mjs",
     "electron:start": "npm run build && electron . --no-sandbox --ozone-platform=x11",
     "electron:build": "npm run build && electron-builder --publish never",
     "electron:build:win": "npm run build && electron-builder --win nsis --publish never",
