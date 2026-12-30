@@ -47,6 +47,17 @@ function erzeugeEinstellungen(datei, { voreinstellung = null, serverVoreinstellu
       return !(typeof gespeichert === 'string' && gespeichert !== '') && voreinstellung !== null;
     },
     setzeZielordner: (ordner) => schreiben({ ...lesen(), zielordner: String(ordner) }),
+    /** Manuell gewähltes Verzeichnis der MariaDB-Programme; `null`, solange keines gewählt ist. */
+    mariadbVerzeichnis: () => {
+      const wert = lesen().mariadbVerzeichnis;
+      return typeof wert === 'string' && wert !== '' ? wert : null;
+    },
+    setzeMariadbVerzeichnis: (verzeichnis) => {
+      const werte = lesen();
+      if (verzeichnis) werte.mariadbVerzeichnis = String(verzeichnis);
+      else delete werte.mariadbVerzeichnis;
+      schreiben(werte);
+    },
     /** Host und Port der MariaDB, mit denen die Anmeldemaske vorbelegt wird; `null`, solange nichts gespeichert ist. */
     datenbankServer: () => {
       const roh = lesen().datenbankServer;

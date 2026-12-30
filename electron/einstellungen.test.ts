@@ -37,6 +37,15 @@ describe('Einstellungen', () => {
     if (process.platform !== 'win32') expect(fs.statSync(datei).mode & 0o777).toBe(0o600);
   });
 
+  it('merkt sich das manuell gewählte MariaDB-Verzeichnis und setzt es zurück', () => {
+    const e = erzeugeEinstellungen(datei);
+    expect(e.mariadbVerzeichnis()).toBeNull();
+    e.setzeMariadbVerzeichnis('/opt/mariadb/bin');
+    expect(erzeugeEinstellungen(datei).mariadbVerzeichnis()).toBe('/opt/mariadb/bin');
+    e.setzeMariadbVerzeichnis(null);
+    expect(e.mariadbVerzeichnis()).toBeNull();
+  });
+
   it('übersteht eine kaputte Datei', () => {
     fs.mkdirSync(path.dirname(datei), { recursive: true });
     fs.writeFileSync(datei, '{kaputt');

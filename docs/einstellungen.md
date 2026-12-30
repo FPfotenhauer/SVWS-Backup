@@ -42,8 +42,10 @@ Zertifikat (z. B. bei Testsystemen). Die Freigabe gilt nur für **genau diese Ad
 
 ## MariaDB-Programme
 
-Zeigt, wo `mariadb-dump` und `mariadb` gefunden wurden. Fehlen sie, installieren Sie den MariaDB-Client
-und starten das Programm neu. Siehe [Installation](installation.md).
+Zeigt, wo `mariadb-dump` und `mariadb` gefunden wurden. Werden sie nicht gefunden (nicht im `PATH`, nicht an den
+üblichen Orten), wählen Sie über **Ordner manuell wählen …** den Ordner `bin` Ihrer MariaDB-Installation. Der Ordner
+wird gespeichert und hat Vorrang; **Automatisch suchen** nimmt die Wahl zurück. Fehlt MariaDB ganz, installieren Sie den
+MariaDB-Client. Siehe [Installation](installation.md).
 
 ## Fenster
 

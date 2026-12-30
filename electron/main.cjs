@@ -19,9 +19,15 @@ const { MINDEST, erzeugeFensterzustand } = require('./fenster.cjs');
 const verbindung = erzeugeVerbindungsdienst({ driver: mariadb });
 /** Einstellungen werden erst nach `app.whenReady()` angelegt (Pfad des Benutzerverzeichnisses). */
 let einstellungen = null;
+/** Sucht die MariaDB-Programme; ein manuell gewähltes Verzeichnis (Einstellungen) hat Vorrang. */
+function sucheWerkzeugeMitEinstellung() {
+  const manuell = einstellungen?.mariadbVerzeichnis() ?? null;
+  const zusatzVerzeichnisse = manuell ? [manuell, path.join(manuell, 'bin')] : [];
+  return { ...sucheWerkzeuge({ zusatzVerzeichnisse }), verzeichnis: manuell };
+}
 const dump = erzeugeDumpdienst({
   sitzung: () => verbindung.aktuelleSitzung(),
-  werkzeuge: () => sucheWerkzeuge(),
+  werkzeuge: sucheWerkzeugeMitEinstellung,
   zielordner: () => einstellungen?.zielordner() ?? null,
   revision: (schema) => sqlite.revisionFuer(schema),
   appVersion: app.getVersion(),
@@ -42,7 +48,7 @@ const sqlite = erzeugeSqlitedienst({
 });
 const restore = erzeugeRestoredienst({
   sitzung: () => verbindung.aktuelleSitzung(),
-  werkzeuge: () => sucheWerkzeuge(),
+  werkzeuge: sucheWerkzeugeMitEinstellung,
   verbindung,
   dump,
   istAnderesBeschaeftigt: () => dump.istBeschaeftigt() || sqlite.istBeschaeftigt(),
@@ -126,7 +132,29 @@ function isAppUrl(url) {
  */
 const IPC_HANDLERS = {
   'app:info': () => ({ name: app.getName(), version: app.getVersion() }),
-  'werkzeuge:suchen': () => sucheWerkzeuge(),
+  'werkzeuge:suchen': () => sucheWerkzeugeMitEinstellung(),
+  'werkzeuge:verzeichnisWaehlen': async (event) => {
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
+    const fenster = BrowserWindow.fromWebContents(event.sender);
+    const auswahl = await dialog.showOpenDialog(fenster, {
+      title: 'Ordner der MariaDB-Programme (bin)',
+      defaultPath: einstellungen?.mariadbVerzeichnis() ?? undefined,
+      properties: ['openDirectory'],
+    });
+    if (auswahl.canceled || auswahl.filePaths.length === 0) return { ok: false, fehler: 'Abgebrochen.', abgebrochen: true };
+    const ordner = auswahl.filePaths[0];
+    const treffer = sucheWerkzeuge({ zusatzVerzeichnisse: [ordner, path.join(ordner, 'bin')], env: {} });
+    if (!treffer.dump && !treffer.client) {
+      return { ok: false, fehler: 'In diesem Ordner wurde weder mariadb-dump noch mariadb gefunden. Wählen Sie den Ordner „bin“ der MariaDB-Installation.' };
+    }
+    einstellungen.setzeMariadbVerzeichnis(ordner);
+    return { ok: true, daten: sucheWerkzeugeMitEinstellung() };
+  },
+  'werkzeuge:verzeichnisZuruecksetzen': () => {
+    if (istBeschaeftigt()) return FEHLER_BELEGT;
+    einstellungen.setzeMariadbVerzeichnis(null);
+    return { ok: true, daten: sucheWerkzeugeMitEinstellung() };
+  },
   'verbindung:verbinden': async (_event, eingabe) => {
     // TLS kommt ausschließlich aus den gespeicherten Einstellungen, nicht aus der Oberfläche.
     const tls = einstellungen?.datenbankTls() ?? { modus: 'auto', zertifikatVertrauen: false };

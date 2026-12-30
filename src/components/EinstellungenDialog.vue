@@ -60,6 +60,15 @@ async function dbSpeichern(einstellung: DatenbankTls): Promise<void> {
   dbFehler.value = await sicherung.datenbankTlsSetzen(einstellung);
 }
 
+// MariaDB-Programme: automatische Suche, sonst manuell gewählter Ordner.
+const werkzeugFehler = ref<string | null>(null);
+async function verzeichnisWaehlen(): Promise<void> {
+  werkzeugFehler.value = await umgebung.verzeichnisWaehlen();
+}
+async function verzeichnisZuruecksetzen(): Promise<void> {
+  werkzeugFehler.value = await umgebung.verzeichnisZuruecksetzen();
+}
+
 // Serveradresse (SQLite-Sicherung): wird mit „Speichern“ übernommen.
 const adresse = ref('');
 const freigabe = ref(false);
@@ -249,7 +258,7 @@ async function serverSpeichern(): Promise<void> {
 
       <section class="einstellung einstellung--breit">
         <h3>MariaDB-Programme</h3>
-        <p class="gedaempft">Werden im <code>PATH</code> und an den üblichen Orten gesucht und müssen installiert sein.</p>
+        <p class="gedaempft">Werden im <code>PATH</code> und an den üblichen Orten gesucht und müssen installiert sein. Wurden sie nicht gefunden, kann der Ordner manuell gewählt werden.</p>
         <dl class="werkzeuge">
           <dt>mariadb-dump</dt>
           <dd :class="umgebung.dumpVerfuegbar ? 'auswaehlbar' : 'fehlt'">
@@ -260,6 +269,27 @@ async function serverSpeichern(): Promise<void> {
             {{ umgebung.werkzeuge?.client ?? 'nicht gefunden' }}
           </dd>
         </dl>
+        <Message v-if="!umgebung.dumpVerfuegbar || !umgebung.clientVerfuegbar" severity="warn" :closable="false">
+          Nicht alle Programme gefunden. Wählen Sie den Ordner <code>bin</code> der MariaDB-Installation von Hand.
+        </Message>
+        <div v-if="umgebung.werkzeuge?.verzeichnis" class="zeile">
+          <span class="ordner auswaehlbar" :title="umgebung.werkzeuge.verzeichnis">
+            <i class="pi pi-folder" aria-hidden="true" />
+            {{ umgebung.werkzeuge.verzeichnis }}
+          </span>
+          <Button label="Automatisch suchen" icon="pi pi-undo" severity="secondary" text :disabled="beschaeftigt" @click="verzeichnisZuruecksetzen" />
+        </div>
+        <div class="zeile">
+          <Button
+            label="Ordner manuell wählen …"
+            icon="pi pi-folder-open"
+            severity="secondary"
+            outlined
+            :disabled="beschaeftigt"
+            @click="verzeichnisWaehlen"
+          />
+        </div>
+        <Message v-if="werkzeugFehler" severity="error" :closable="false" role="alert">{{ werkzeugFehler }}</Message>
       </section>
     </div>
 

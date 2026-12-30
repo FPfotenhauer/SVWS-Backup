@@ -2,6 +2,8 @@
 export interface Werkzeuge {
   dump: string | null;
   client: string | null;
+  /** Manuell gewähltes Verzeichnis (Einstellungen); `null`, wenn automatisch gesucht wird. */
+  verzeichnis?: string | null;
 }
 
 export interface AppInfo {
@@ -256,6 +258,8 @@ export type Ergebnis<T, F = object> = { ok: true; daten: T } | ({ ok: false; feh
 export interface SvwsBackupBridge {
   appInfo(): Promise<AppInfo>;
   werkzeugeSuchen(): Promise<Werkzeuge>;
+  mariadbVerzeichnisWaehlen(): Promise<Ergebnis<Werkzeuge>>;
+  mariadbVerzeichnisZuruecksetzen(): Promise<Ergebnis<Werkzeuge>>;
   verbinden(eingabe: Anmeldedaten): Promise<Ergebnis<Verbindungsinfo>>;
   schemata(): Promise<Ergebnis<SchemaEintrag[]>>;
   abmelden(): Promise<void>;

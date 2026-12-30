@@ -6,6 +6,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('svwsBackup', {
   appInfo: () => ipcRenderer.invoke('app:info'),
   werkzeugeSuchen: () => ipcRenderer.invoke('werkzeuge:suchen'),
+  mariadbVerzeichnisWaehlen: () => ipcRenderer.invoke('werkzeuge:verzeichnisWaehlen'),
+  mariadbVerzeichnisZuruecksetzen: () => ipcRenderer.invoke('werkzeuge:verzeichnisZuruecksetzen'),
   verbinden: (eingabe) => ipcRenderer.invoke('verbindung:verbinden', eingabe),
   schemata: () => ipcRenderer.invoke('verbindung:schemata'),
   abmelden: () => ipcRenderer.invoke('verbindung:abmelden'),
