@@ -1,6 +1,6 @@
 /** Menschenlesbare Größe (Basis 1024), z. B. `12,3 MB`. */
-export function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return '–';
+export function formatBytes(bytes: number | null): string {
+  if (bytes === null || !Number.isFinite(bytes) || bytes < 0) return '–';
   const einheiten = ['B', 'KB', 'MB', 'GB', 'TB'];
   let wert = bytes;
   let stufe = 0;

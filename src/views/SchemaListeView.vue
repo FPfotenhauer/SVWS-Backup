@@ -131,7 +131,6 @@ async function abmelden(): Promise<void> {
             <span v-else class="gedaempft" title="Kein SVWS-Schema">–</span>
           </template>
         </Column>
-        <Column field="tabellen" header="Tabellen" body-class="zahl" header-class="zahl" />
         <Column header="Größe" body-class="zahl" header-class="zahl">
           <template #body="{ data }">{{ formatBytes(data.bytes) }}</template>
         </Column>

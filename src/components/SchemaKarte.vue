@@ -60,7 +60,6 @@ function letzteSicherung(d: SchemaDetails): string {
         </strong>
         <span class="schema-werte">
           <span><span class="gedaempft">Revision</span> {{ einzeln.svws?.revision ?? '–' }}</span>
-          <span><span class="gedaempft">Tabellen</span> {{ einzeln.eintrag.tabellen }}</span>
           <span><span class="gedaempft">Größe</span> {{ formatBytes(einzeln.eintrag.bytes) }}</span>
           <span><span class="gedaempft">Letzte Sicherung</span> {{ letzteSicherung(einzeln) }}</span>
         </span>

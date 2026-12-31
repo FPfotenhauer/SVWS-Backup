@@ -119,26 +119,42 @@ describe('schemata', () => {
     expect(await erzeugeVerbindungsdienst({ driver }).schemata()).toEqual({ ok: false, fehler: 'Nicht angemeldet.' });
   });
 
-  it('liefert Schemas und übergibt die Systemschemas als Parameter', async () => {
+  it('liefert Schemas (ohne Größen) und übergibt die Systemschemas als Parameter', async () => {
     const abfragen: { sql: string; werte?: unknown[] }[] = [];
     const { driver } = attrappe((sql, werte) => {
       abfragen.push({ sql, werte });
-      return sql.includes('VERSION()') ? [{ version: '11' }] : [
-            { name: 'svws_schule', tabellen: 12, bytes: 4096, geaendert: new Date('2026-12-24T10:00:00Z'), kollation: 'utf8mb4_bin' },
-            { name: 'leer', tabellen: 0, bytes: 0, geaendert: null, kollation: null },
+      return sql.includes('VERSION()')
+        ? [{ version: '11' }]
+        : [
+            { name: 'svws_schule', kollation: 'utf8mb4_bin' },
+            { name: 'leer', kollation: null },
           ];
     });
     const dienst = erzeugeVerbindungsdienst({ driver });
     await dienst.verbinden(GUELTIG);
     const r = await dienst.schemata();
-    expect(r).toEqual({ ok: true, daten: [
-        { name: 'svws_schule', tabellen: 12, bytes: 4096, geaendert: '2026-12-24T10:00:00.000Z', kollation: 'utf8mb4_bin' },
-        { name: 'leer', tabellen: 0, bytes: 0, geaendert: null, kollation: null },
+    expect(r).toEqual({
+      ok: true,
+      daten: [
+        { name: 'svws_schule', kollation: 'utf8mb4_bin' },
+        { name: 'leer', kollation: null },
       ],
     });
     const abfrage = abfragen.at(-1)!;
+    expect(abfrage.sql).not.toContain('information_schema.TABLES');
     expect(abfrage.werte).toEqual(['information_schema', 'mysql', 'performance_schema', 'sys']);
-    expect(abfrage.sql).toMatch(/^\s*SELECT/);
+  });
+
+  it('liefert Größe und letzte Änderung je Schema getrennt', async () => {
+    const { driver } = attrappe((sql) =>
+      sql.includes('VERSION()') ? [{ version: '11' }] : [{ name: 'svws_schule', bytes: 4096, geaendert: new Date('2026-12-24T10:00:00Z') }],
+    );
+    const dienst = erzeugeVerbindungsdienst({ driver });
+    await dienst.verbinden(GUELTIG);
+    expect(await dienst.schemaGroessen()).toEqual({
+      ok: true,
+      daten: [{ name: 'svws_schule', bytes: 4096, geaendert: '2026-12-24T10:00:00.000Z' }],
+    });
   });
 
   it('nach dem Abmelden ist keine Abfrage mehr möglich', async () => {

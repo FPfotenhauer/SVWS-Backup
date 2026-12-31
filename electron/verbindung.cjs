@@ -8,6 +8,11 @@
  */
 
 /** Schemas der MariaDB selbst; sie werden nie angeboten. */
+/** Meldet, wie lange ein Abruf dauerte (zur Fehlersuche bei langsamem Programmstart). */
+function zeitLog(was, start, zusatz = '') {
+  console.info(`[Zeit] ${was}: ${Math.round(performance.now() - start)} ms ${zusatz}`.trim());
+}
+
 const SYSTEMSCHEMAS = ['information_schema', 'mysql', 'performance_schema', 'sys'];
 
 /** Erlaubte Schemanamen: kein führender Bindestrich (kein Optionsargument), keine Sonderzeichen. */
@@ -162,34 +167,26 @@ function erzeugeVerbindungsdienst({ driver }) {
     }
   }
 
-  /** Schemas, auf die der Benutzer zugreifen kann, ohne Systemschemas; mit Tabellenzahl, Größe, letzter Änderung und Sortierung. */
+  /** Schemas, auf die der Benutzer zugreifen kann, ohne Systemschemas; nur Name und Sortierung (schnell). */
   async function schemata() {
     if (sitzung === null) return { ok: false, fehler: 'Nicht angemeldet.' };
     const daten = sitzung;
+    const start = performance.now();
     try {
       const zeilen = await mitVerbindung(daten, (verbindung) =>
         verbindung.query(
-          `SELECT s.SCHEMA_NAME AS name,
-                  COUNT(t.TABLE_NAME) AS tabellen,
-                  CAST(COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0) AS UNSIGNED) AS bytes,
-                  MAX(t.UPDATE_TIME) AS geaendert,
-                  MAX(s.DEFAULT_COLLATION_NAME) AS kollation
-             FROM information_schema.SCHEMATA s
-             LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME
-            WHERE s.SCHEMA_NAME NOT IN (${SYSTEMSCHEMAS.map(() => '?').join(', ')})
-            GROUP BY s.SCHEMA_NAME
-            ORDER BY s.SCHEMA_NAME`,
+          `SELECT SCHEMA_NAME AS name, DEFAULT_COLLATION_NAME AS kollation
+             FROM information_schema.SCHEMATA
+            WHERE SCHEMA_NAME NOT IN (${SYSTEMSCHEMAS.map(() => '?').join(', ')})
+            ORDER BY SCHEMA_NAME`,
           SYSTEMSCHEMAS,
         ),
       );
+      zeitLog('Schemaliste', start, `${zeilen.length} Schemas`);
       return {
         ok: true,
         daten: Array.from(zeilen, (zeile) => ({
           name: String(zeile.name),
-          tabellen: Number(zeile.tabellen),
-          bytes: Number(zeile.bytes),
-          // Die MariaDB vergisst den Zeitpunkt bei einem Neustart; dann ist er unbekannt.
-          geaendert: zeile.geaendert instanceof Date ? zeile.geaendert.toISOString() : null,
           kollation: zeile.kollation ? String(zeile.kollation) : null,
         })),
       };
@@ -198,7 +195,38 @@ function erzeugeVerbindungsdienst({ driver }) {
     }
   }
 
-  /** Ausführung mit den Zugangsdaten der Sitzung; Fehler werden als Ergebnis zurückgegeben. */
+  /** Größe und letzte Änderung je Schema; langsam, weil die MariaDB dafür jede Tabelle befragt. */
+  async function schemaGroessen() {
+    if (sitzung === null) return { ok: false, fehler: 'Nicht angemeldet.' };
+    const daten = sitzung;
+    const start = performance.now();
+    try {
+      const zeilen = await mitVerbindung(daten, (verbindung) =>
+        verbindung.query(
+          `SELECT TABLE_SCHEMA AS name,
+                  CAST(COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) AS UNSIGNED) AS bytes,
+                  MAX(UPDATE_TIME) AS geaendert
+             FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA NOT IN (${SYSTEMSCHEMAS.map(() => '?').join(', ')})
+            GROUP BY TABLE_SCHEMA`,
+          SYSTEMSCHEMAS,
+        ),
+      );
+      zeitLog('Schemagrößen', start, `${zeilen.length} Schemas`);
+      return {
+        ok: true,
+        daten: Array.from(zeilen, (zeile) => ({
+          name: String(zeile.name),
+          bytes: Number(zeile.bytes),
+          // Die MariaDB vergisst den Zeitpunkt bei einem Neustart; dann ist er unbekannt.
+          geaendert: zeile.geaendert instanceof Date ? zeile.geaendert.toISOString() : null,
+        })),
+      };
+    } catch (fehler) {
+      return { ok: false, fehler: uebersetzeFehler(fehler, daten.kennwort) };
+    }
+  }
+
   async function mitSitzung(arbeit) {
     if (sitzung === null) return { ok: false, fehler: 'Nicht angemeldet.' };
     const daten = sitzung;
@@ -285,7 +313,7 @@ function erzeugeVerbindungsdienst({ driver }) {
     return sitzung;
   }
 
-  return { verbinden, schemata, schemaInfo, schemaRevision, schemaAnlegen, schemaLeeren, schemaLoeschen, abmelden, aktuelleSitzung };
+  return { verbinden, schemata, schemaGroessen, schemaInfo, schemaRevision, schemaAnlegen, schemaLeeren, schemaLoeschen, abmelden, aktuelleSitzung };
 }
 
 module.exports = { SYSTEMSCHEMAS, SCHEMA_MUSTER, istErlaubtesZielschema, bezeichner, istLokal, pruefeAnmeldedaten, pruefeDatenbankServer, uebersetzeFehler, erzeugeVerbindungsdienst };

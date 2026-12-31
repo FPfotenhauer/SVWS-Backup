@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('svwsBackup', {
   mariadbVerzeichnisZuruecksetzen: () => ipcRenderer.invoke('werkzeuge:verzeichnisZuruecksetzen'),
   verbinden: (eingabe) => ipcRenderer.invoke('verbindung:verbinden', eingabe),
   schemata: () => ipcRenderer.invoke('verbindung:schemata'),
+  schemaGroessen: () => ipcRenderer.invoke('verbindung:schemaGroessen'),
   abmelden: () => ipcRenderer.invoke('verbindung:abmelden'),
   einstellungen: () => ipcRenderer.invoke('einstellungen:lesen'),
   zielordnerWaehlen: () => ipcRenderer.invoke('einstellungen:zielordnerWaehlen'),

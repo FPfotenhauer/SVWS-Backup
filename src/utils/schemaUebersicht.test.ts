@@ -5,7 +5,7 @@ import type { SicherungsDatei } from '@/types/bridge';
 const datei = (schema: string | null, datenbank?: string | null) =>
   ({ name: 'x', schema, meta: datenbank === undefined ? null : { datenbank } }) as unknown as SicherungsDatei;
 const details = (revision: number | null, sicherungen: SicherungsDatei[] | null): SchemaDetails => ({
-  eintrag: { name: 'a', tabellen: 10, bytes: 1024, geaendert: null, kollation: null },
+  eintrag: { name: 'a', bytes: 1024, geaendert: null, kollation: null },
   svws: revision === null ? null : { name: 'a', revision, verdorben: false, inKonfiguration: true, deaktiviert: false },
   sicherungen,
 });
@@ -18,13 +18,13 @@ describe('sicherungenVon', () => {
 });
 
 describe('kompakteUebersicht', () => {
-  it('fasst Revision, Tabellen, Größe und fehlende Sicherungen zusammen', () => {
-    expect(kompakteUebersicht([details(46, [datei('a')]), details(48, [])])).toBe('Revision 46–48 · 20 Tabellen · 2,0 KB · 1 ohne Sicherung');
-    expect(kompakteUebersicht([details(48, [datei('a')]), details(48, [datei('a')])])).toBe('Revision 48 · 20 Tabellen · 2,0 KB · alle mit Sicherung');
+  it('fasst Revision, Größe und fehlende Sicherungen zusammen', () => {
+    expect(kompakteUebersicht([details(46, [datei('a')]), details(48, [])])).toBe('Revision 46–48 · 2,0 KB · 1 ohne Sicherung');
+    expect(kompakteUebersicht([details(48, [datei('a')]), details(48, [datei('a')])])).toBe('Revision 48 · 2,0 KB · alle mit Sicherung');
   });
 
   it('behauptet nichts über Unbekanntes', () => {
-    expect(kompakteUebersicht([details(null, null), details(null, null)])).toBe('20 Tabellen · 2,0 KB');
+    expect(kompakteUebersicht([details(null, null), details(null, null)])).toBe('2,0 KB');
   });
 });
 

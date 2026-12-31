@@ -34,12 +34,19 @@ export interface Verbindungsinfo {
 
 export interface SchemaEintrag {
   name: string;
-  tabellen: number;
-  bytes: number;
+  /** Größe in Bytes; `null`, solange sie noch ermittelt wird. */
+  bytes: number | null;
   /** ISO-Zeitpunkt der letzten Änderung einer Tabelle, falls bekannt. */
   geaendert: string | null;
   /** Standard-Sortierung des Schemas, z. B. `utf8mb4_bin`. */
   kollation: string | null;
+}
+
+/** Größe und letzte Änderung eines Schemas; kommt getrennt, weil die Abfrage langsam ist. */
+export interface SchemaGroesse {
+  name: string;
+  bytes: number;
+  geaendert: string | null;
 }
 
 /** `auto`: lokal ohne TLS, sonst mit TLS; `ein`: immer TLS; `aus`: nie TLS. */
@@ -261,7 +268,8 @@ export interface SvwsBackupBridge {
   mariadbVerzeichnisWaehlen(): Promise<Ergebnis<Werkzeuge>>;
   mariadbVerzeichnisZuruecksetzen(): Promise<Ergebnis<Werkzeuge>>;
   verbinden(eingabe: Anmeldedaten): Promise<Ergebnis<Verbindungsinfo>>;
-  schemata(): Promise<Ergebnis<SchemaEintrag[]>>;
+  schemata(): Promise<Ergebnis<Omit<SchemaEintrag, 'bytes' | 'geaendert'>[]>>;
+  schemaGroessen(): Promise<Ergebnis<SchemaGroesse[]>>;
   abmelden(): Promise<void>;
   einstellungen(): Promise<Einstellungen>;
   zielordnerWaehlen(): Promise<Einstellungen>;

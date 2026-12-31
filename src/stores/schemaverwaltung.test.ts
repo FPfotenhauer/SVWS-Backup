@@ -11,6 +11,7 @@ import type { SchemaEintrag } from '@/types/bridge';
 function aufbau(extra: Record<string, unknown> = {}) {
   const b = {
     schemata: vi.fn().mockResolvedValue({ ok: true, daten: [] }),
+    schemaGroessen: vi.fn().mockResolvedValue({ ok: true, daten: [] }),
     svwsSchemata: vi.fn().mockResolvedValue({ ok: true, daten: [] }),
     schemaAnlegen: vi.fn().mockResolvedValue({ ok: true, daten: { weg: 'schulnummer', schema: 'neu', revision: 94, schulnummer: '100001', schule: 'Schule Eins' } }),
     beiRestoreFortschritt: vi.fn(() => () => undefined),

@@ -48,14 +48,15 @@ export function geloeschteSchemas(liste: readonly SicherungsDatei[], vorhandene:
 
 /** Kurzfassung für mehrere Schemas, z. B. `Revision 46–48 · 904 Tabellen · 286,1 MB · 1 ohne Sicherung`. */
 export function kompakteUebersicht(details: readonly SchemaDetails[]): string {
-  const summe = (wert: (e: SchemaEintrag) => number) => details.reduce((s, d) => s + wert(d.eintrag), 0);
   const revisionen = details.map((d) => d.svws?.revision).filter((r): r is number => typeof r === 'number');
   const teile: string[] = [];
   if (revisionen.length > 0) {
     const [von, bis] = [Math.min(...revisionen), Math.max(...revisionen)];
     teile.push(von === bis ? `Revision ${von}` : `Revision ${von}–${bis}`);
   }
-  teile.push(`${summe((e) => e.tabellen)} Tabellen`, formatBytes(summe((e) => e.bytes)));
+  if (details.every((d) => d.eintrag.bytes !== null)) {
+    teile.push(formatBytes(details.reduce((s, d) => s + (d.eintrag.bytes ?? 0), 0)));
+  }
   const ohne = details.filter((d) => d.sicherungen?.length === 0).length;
   if (ohne > 0) teile.push(`${ohne} ohne Sicherung`);
   else if (details.every((d) => d.sicherungen !== null)) teile.push('alle mit Sicherung');

@@ -47,7 +47,7 @@ const sichert = computed(() => verwaltung.laeuft && verwaltung.fortschritt?.phas
     <form id="loeschen-formular" class="restore" autocomplete="off" @submit.prevent="verwaltung.loeschen()">
       <Message severity="warn" :closable="false">
         „<strong>{{ verwaltung.zuLoeschen }}</strong>“ wird mit allen Daten aus der Datenbank gelöscht<template v-if="eintrag">
-          ({{ eintrag.tabellen }} Tabellen, {{ formatBytes(eintrag.bytes) }})</template>. Zurück kommt es nur über eine Sicherung.
+          ({{ formatBytes(eintrag.bytes) }})</template>. Zurück kommt es nur über eine Sicherung.
         <template v-if="fremd"><br /><strong>Laut SVWS-Server ist das kein SVWS-Schema.</strong></template>
       </Message>
       <p>{{ sicherungsText }}</p>

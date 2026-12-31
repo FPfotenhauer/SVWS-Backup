@@ -104,13 +104,34 @@ export const useSitzungStore = defineStore('sitzung', () => {
   }
 
   async function schemataEinlesen(): Promise<void> {
+    const start = performance.now();
     const antwort = await bruecke().schemata();
+    console.info(`[Zeit] Schemaliste im Fenster: ${Math.round(performance.now() - start)} ms`);
     if (antwort.ok) {
-      schemata.value = antwort.daten;
+      schemata.value = antwort.daten.map((s) => ({ ...s, bytes: null, geaendert: null }));
       fehler.value = null;
+      void groessenLaden();
     } else {
       schemata.value = [];
       fehler.value = antwort.fehler;
+    }
+  }
+
+  /** Ergänzt Größe und letzte Änderung, sobald die (langsame) Abfrage fertig ist; Fehler lassen die Größe offen. */
+  async function groessenLaden(): Promise<void> {
+    const start = performance.now();
+    try {
+      const antwort = await bruecke().schemaGroessen();
+      console.info(`[Zeit] Schemagrößen im Fenster: ${Math.round(performance.now() - start)} ms`);
+      if (!antwort.ok) return;
+      const je = new Map(antwort.daten.map((g) => [g.name, g]));
+      schemata.value = schemata.value.map((s) => {
+        const g = je.get(s.name);
+        // Ein Schema ohne Tabellen fehlt in der Antwort: Größe 0.
+        return { ...s, bytes: g?.bytes ?? 0, geaendert: g?.geaendert ?? null };
+      });
+    } catch {
+      // Die Größe ist nur eine Zugabe.
     }
   }
 

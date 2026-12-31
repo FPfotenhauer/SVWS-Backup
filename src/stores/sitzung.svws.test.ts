@@ -4,14 +4,15 @@ import { useSitzungStore } from './sitzung';
 import type { SvwsBackupBridge } from '@/types/bridge';
 
 const SCHEMEN = [
-  { name: 'svws_a', tabellen: 1, bytes: 1 },
-  { name: 'Fremd', tabellen: 1, bytes: 1 },
-  { name: 'svws_b', tabellen: 1, bytes: 1 },
+  { name: 'svws_a' },
+  { name: 'Fremd' },
+  { name: 'svws_b' },
 ];
 
 function aufbau(svws: unknown) {
   const b = {
     schemata: vi.fn().mockResolvedValue({ ok: true, daten: SCHEMEN }),
+    schemaGroessen: vi.fn().mockResolvedValue({ ok: true, daten: [] }),
     svwsSchemata: vi.fn().mockResolvedValue(svws),
   };
   (globalThis as unknown as { window: { svwsBackup: unknown } }).window = { svwsBackup: b as unknown as SvwsBackupBridge };

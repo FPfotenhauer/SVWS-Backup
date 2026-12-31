@@ -184,6 +184,7 @@ const IPC_HANDLERS = {
     return { ok: true, daten: aktuelleEinstellungen() };
   },
   'verbindung:schemata': () => verbindung.schemata(),
+  'verbindung:schemaGroessen': () => verbindung.schemaGroessen(),
   'verbindung:abmelden': () => {
     wiederhergestellt.clear();
     verbindung.abmelden();

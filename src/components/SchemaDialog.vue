@@ -40,8 +40,6 @@ function svwsText(d: SchemaDetails): string {
             <dd>{{ d.svws?.revision ?? 'nicht bekannt' }}</dd>
             <dt>SVWS-Schema</dt>
             <dd>{{ svwsText(d) }}</dd>
-            <dt>Tabellen</dt>
-            <dd>{{ d.eintrag.tabellen }}</dd>
             <dt>Größe</dt>
             <dd>{{ formatBytes(d.eintrag.bytes) }}</dd>
             <dt>Sortierung</dt>
