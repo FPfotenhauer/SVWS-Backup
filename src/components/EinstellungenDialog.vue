@@ -11,12 +11,27 @@ import Dialog from 'primevue/dialog';
 import Message from 'primevue/message';
 import { useRestoreStore } from '@/stores/restore';
 import { useSicherungStore } from '@/stores/sicherung';
+import { useSicherungenStore } from '@/stores/sicherungen';
 import { useUmgebungStore } from '@/stores/umgebung';
 
 const umgebung = useUmgebungStore();
 const sicherung = useSicherungStore();
 const restore = useRestoreStore();
 const sitzung = useSitzungStore();
+const sicherungen = useSicherungenStore();
+
+/**
+ * Die Sitzung hängt an Server und TLS-Einstellung, die beim Anmelden galten. Ändern sich diese, wird abgemeldet,
+ * damit die nächste Anmeldung die neuen Werte nutzt – ohne Neustart der App.
+ */
+async function abmeldenWegenAenderung(): Promise<void> {
+  if (!sitzung.angemeldet || beschaeftigt.value) return;
+  sicherung.zuruecksetzen();
+  restore.schliessen();
+  restore.rueckfragenVerwerfen();
+  sicherungen.schliessen();
+  await sitzung.abmelden();
+}
 
 const sichtbar = computed({
   get: () => umgebung.einstellungenOffen,
@@ -43,7 +58,10 @@ async function dbServerSpeichern(): Promise<void> {
   }
   dbServerFehler.value = await sicherung.datenbankServerSetzen({ host: dbHost.value, port: dbPort.value ?? 0 });
   // Der Hauptprozess normalisiert die Eingabe (z. B. eine eingefügte URL).
-  if (dbServerFehler.value === null) dbServerZeigen();
+  if (dbServerFehler.value === null) {
+    dbServerZeigen();
+    await abmeldenWegenAenderung();
+  }
 }
 
 // TLS zur MariaDB: wird sofort gespeichert und gilt ab der nächsten Anmeldung.
@@ -58,6 +76,7 @@ const dbZertifikat = computed({
 const dbFehler = ref<string | null>(null);
 async function dbSpeichern(einstellung: DatenbankTls): Promise<void> {
   dbFehler.value = await sicherung.datenbankTlsSetzen(einstellung);
+  if (dbFehler.value === null) await abmeldenWegenAenderung();
 }
 
 // MariaDB-Programme: automatische Suche, sonst manuell gewählter Ordner.
@@ -207,7 +226,7 @@ async function serverSpeichern(): Promise<void> {
           Die Echtheit des Datenbankservers wird dann nicht geprüft.
         </Message>
         <Message v-if="sitzung.verbindung" severity="info" :closable="false">
-          Eine Änderung gilt ab der nächsten Anmeldung.
+          Eine Änderung von Adresse, Port oder TLS meldet Sie ab. Melden Sie sich danach neu an.
         </Message>
       </section>
 
